@@ -1,0 +1,1086 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c2410c">
+<title>Dukaan</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="./dexie.min.js"></script>
+<style>
+:root{
+  --bg:#fff7ed; --card:#ffffff; --ink:#292524; --mut:#78716c;
+  --pri:#c2410c; --pri2:#ea580c; --ok:#16a34a; --bad:#dc2626;
+  --line:#fde6cf; --r:16px; --nav:64px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  background:var(--bg); color:var(--ink); font-size:16px;
+  padding-bottom:calc(var(--nav) + 24px);
+}
+button{font:inherit;border:none;background:none;cursor:pointer;color:inherit}
+input,select,textarea{
+  font:inherit;width:100%;padding:12px;border:2px solid var(--line);
+  border-radius:12px;background:#fff;color:var(--ink);outline:none;
+}
+input:focus,select:focus{border-color:var(--pri2)}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:22px 4px 10px}
+
+/* ---------- lock screen ---------- */
+#lock{
+  position:fixed;inset:0;z-index:100;display:none;flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;background:var(--bg);
+}
+#lock.on{display:flex}
+#lock .logo{width:84px;height:84px;border-radius:24px;background:var(--pri);display:flex;align-items:center;justify-content:center;color:#fff}
+#lock input{max-width:240px;text-align:center;font-size:22px;letter-spacing:.3em}
+#lockErr{color:var(--bad);font-size:14px;min-height:20px}
+.shake{animation:sh .3s}
+@keyframes sh{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+
+/* ---------- app bar ---------- */
+.appbar{
+  position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;
+  padding:14px 16px;background:var(--pri);color:#fff;
+}
+.appbar .logo{width:30px;height:30px;border-radius:9px;background:#fff2;display:flex;align-items:center;justify-content:center}
+.appbar b{font-size:18px}
+.appbar small{margin-left:auto;opacity:.85}
+
+/* ---------- tabs ---------- */
+.tab{display:none;padding:14px}
+.tab.active{display:block}
+
+/* ---------- cards / lists ---------- */
+.card{background:var(--card);border-radius:var(--r);padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:10px}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+.mut{color:var(--mut)}
+.big{font-size:20px;font-weight:700}
+.item{
+  display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:8px;
+  background:var(--card);border-radius:var(--r);box-shadow:0 1px 3px rgba(0,0,0,.06);
+}
+.item .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;background:#dcfce7;color:#166534}
+.badge.low{background:#fee2e2;color:#991b1b}
+.badge.rep{background:#fef3c7;color:#92400e}
+.badge.in{background:#dcfce7;color:#166534}
+.badge.out{background:#fee2e2;color:#991b1b}
+.badge.void{background:#e4e4e7;color:#3f3f46}
+.price{color:var(--pri);font-weight:700}
+
+/* ---------- buttons ---------- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:12px 18px;border-radius:12px;font-weight:700;background:#f5f5f4;
+}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--pri);color:#fff}
+.btn.ok{background:var(--ok);color:#fff}
+.btn.danger{background:#fee2e2;color:var(--bad)}
+.btn.wide{width:100%;padding:15px}
+.btn.sm{padding:8px 12px;font-size:14px;border-radius:10px}
+.seg{display:flex;gap:6px;margin:8px 0}
+.seg button{flex:1;padding:11px 4px;border-radius:12px;background:#fff;border:2px solid var(--line);font-weight:700;font-size:14px}
+.seg button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+
+/* ---------- bill / cart ---------- */
+#cartBar{
+  position:fixed;left:0;right:0;bottom:var(--nav);z-index:9;display:none;
+  background:var(--card);border-top:2px solid var(--line);padding:10px 14px;
+  box-shadow:0 -4px 14px rgba(0,0,0,.08);
+}
+#cartBar.on{display:block}
+.cartline{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px dashed var(--line)}
+.stepper{display:flex;align-items:center;gap:2px}
+.stepper button{width:34px;height:34px;border-radius:10px;background:#ffedd5;font-weight:800;font-size:18px;color:var(--pri)}
+.stepper span{min-width:30px;text-align:center;font-weight:700}
+
+/* ---------- bottom nav ---------- */
+.nav{
+  position:fixed;left:0;right:0;bottom:0;z-index:20;height:var(--nav);
+  display:flex;background:#fff;border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.nav button{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;font-size:11px;font-weight:700;color:var(--mut);
+}
+.nav button.on{color:var(--pri)}
+.nav svg{width:22px;height:22px}
+
+/* ---------- dialogs ---------- */
+dialog{
+  border:none;border-radius:20px;padding:18px;width:min(92vw,420px);
+  box-shadow:0 20px 60px rgba(0,0,0,.25);
+}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h3{margin:0 0 14px}
+dialog .ftr{display:flex;gap:8px;margin-top:16px}
+dialog .ftr .btn{flex:1}
+label{display:block;font-size:13px;font-weight:700;color:var(--mut);margin:10px 0 4px}
+#billPre{
+  background:#fdfdf9;border:1px solid var(--line);border-radius:12px;padding:12px;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;white-space:pre;
+  overflow-x:auto;max-height:45vh;overflow-y:auto;
+}
+
+/* ---------- toast ---------- */
+#toast{
+  position:fixed;left:50%;bottom:calc(var(--nav) + 84px);transform:translateX(-50%) translateY(20px);
+  background:var(--ink);color:#fff;padding:11px 18px;border-radius:99px;font-size:14px;font-weight:600;
+  opacity:0;pointer-events:none;transition:.25s;z-index:99;max-width:88vw;text-align:center;
+}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.stat{display:flex;gap:10px;margin-bottom:12px}
+.stat .card{flex:1;text-align:center;margin:0}
+.stat .n{font-size:22px;font-weight:800;color:var(--pri)}
+.dayhead{display:flex;justify-content:space-between;padding:6px 4px;font-weight:800;font-size:14px;color:var(--mut)}
+
+/* ---------- update bar ---------- */
+#updateBar{
+  position:sticky;top:0;z-index:30;display:none;align-items:center;gap:10px;
+  padding:10px 14px;background:#fef3c7;color:#92400e;font-weight:700;font-size:14px;
+  border-bottom:1px solid #fde68a;
+}
+#updateBar.on{display:flex}
+</style>
+</head>
+<body>
+
+<!-- ================= LOCK ================= -->
+<div id="lock">
+  <div class="logo">
+    <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
+  </div>
+  <b style="font-size:20px">Enter PIN</b>
+  <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••" aria-label="Enter PIN">
+  <button class="btn pri" id="lockBtn" style="width:240px">Unlock</button>
+  <div id="lockErr"></div>
+</div>
+
+<!-- ================= APP BAR ================= -->
+<header class="appbar">
+  <div class="logo">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
+  </div>
+  <b id="shopTitle">Dukaan</b>
+  <small id="clock"></small>
+</header>
+
+<!-- ================= UPDATE BAR ================= -->
+<div id="updateBar" role="status" style="display:none">
+  <span class="grow">New version available</span>
+  <button class="btn sm pri" id="btnUpdate">Reload</button>
+</div>
+
+<main>
+<!-- ================= TAB: BILL ================= -->
+<section id="tab-bill" class="tab active">
+  <input id="search" type="search" placeholder="🔍  Search item…" autocomplete="off" aria-label="Search products">
+  <div id="quickAdd" class="card" style="display:none;margin-top:10px">
+    <div class="mut" style="font-size:13px;margin-bottom:6px">No match. Add as new product:</div>
+    <div class="row">
+      <input id="qaName" class="grow" placeholder="Name">
+      <input id="qaPrice" type="number" inputmode="decimal" placeholder="₹ price" style="width:110px">
+      <button class="btn pri sm" id="qaBtn">Add</button>
+    </div>
+  </div>
+  <div id="prodList" style="margin-top:12px"></div>
+</section>
+
+<!-- ================= TAB: STOCK ================= -->
+<section id="tab-stock" class="tab">
+  <div class="row">
+    <h2 class="grow" style="margin:0">Products</h2>
+    <button class="btn pri sm" id="btnNewProduct">＋ Add product</button>
+  </div>
+  <div id="stockList" style="margin-top:10px"></div>
+
+  <h2>Stock movement</h2>
+  <div class="card">
+    <label>Product</label>
+    <select id="mvProduct"></select>
+    <div class="seg" id="mvSeg">
+      <button data-v="in" class="on">Inward +</button>
+      <button data-v="out">Outward −</button>
+      <button data-v="rep">Replacement</button>
+    </div>
+    <div class="row">
+      <input id="mvQty" class="grow" type="number" inputmode="numeric" value="1" min="1">
+      <input id="mvNote" class="grow" placeholder="Note (optional)">
+      <button class="btn pri" id="mvBtn">Save</button>
+    </div>
+  </div>
+
+  <h2>Recent movements</h2>
+  <div id="moveList"></div>
+</section>
+
+<!-- ================= TAB: HISTORY ================= -->
+<section id="tab-history" class="tab">
+  <div class="stat">
+    <div class="card"><div class="n" id="stBills">0</div><div class="mut" style="font-size:12px">bills today</div></div>
+    <div class="card"><div class="n" id="stSum">₹0</div><div class="mut" style="font-size:12px">Today's total</div></div>
+  </div>
+  <div id="histList"></div>
+</section>
+
+<!-- ================= TAB: SETTINGS ================= -->
+<section id="tab-settings" class="tab">
+  <h2>Shop details</h2>
+  <div class="card">
+    <label>Shop name (printed on bill — use English letters)</label>
+    <input id="setName" placeholder="e.g. Sharma General Store">
+    <label>Phone</label>
+    <input id="setPhone" type="tel" inputmode="numeric" placeholder="98xxxxxxxx">
+    <label>Address line</label>
+    <input id="setAddr" placeholder="Shop no, market, city">
+    <label>Bill footer message</label>
+    <input id="setFooter" placeholder="Thank you! Visit again.">
+    <button class="btn pri wide" id="btnSaveShop" style="margin-top:12px">Save details</button>
+  </div>
+
+  <h2>Printer (Bluetooth)</h2>
+  <div class="card">
+    <div class="row"><span class="grow">Status</span><b id="prStatus">Not connected</b></div>
+    <div class="ftr" style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn pri" style="flex:1" id="btnBtConnect">Connect</button>
+      <button class="btn" style="flex:1" id="btnTestPrint">Test print</button>
+    </div>
+    <button class="btn danger wide" id="btnBtForget" style="margin-top:8px">Forget printer</button>
+    <div class="mut" style="font-size:12px;margin-top:10px">
+      Turn the printer ON and keep it near the phone. First time: tap Connect, pick your printer from the popup. After that it reconnects automatically.
+    </div>
+  </div>
+
+  <h2>Security</h2>
+  <div class="card">
+    <div class="ftr" style="display:flex;gap:8px">
+      <button class="btn pri" style="flex:1" id="btnSetPin">Set / change PIN</button>
+      <button class="btn danger" style="flex:1" id="btnClearPin">Remove PIN</button>
+    </div>
+    <div class="mut" style="font-size:12px;margin-top:10px">
+      Data lives only on this phone. PIN is a lock screen for the app; the phone's own lock is the real protection.
+    </div>
+  </div>
+
+  <h2>Backup</h2>
+  <div class="card">
+    <div class="ftr" style="display:flex;gap:8px">
+      <button class="btn ok" style="flex:1" id="btnExport">⬇ Export backup</button>
+      <button class="btn" style="flex:1" id="btnImport">⬆ Import</button>
+    </div>
+    <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+    <div class="mut" style="font-size:12px;margin-top:10px">
+      Export saves a JSON file — keep a copy in Google Drive every week. Import can REPLACE everything with a backup, or MERGE it alongside current data.
+    </div>
+  </div>
+
+  <h2>Install as app</h2>
+  <div class="card">
+    <button class="btn pri wide" id="btnInstall" style="display:none">📲 Install app</button>
+    <div class="mut" style="font-size:13px;margin-top:8px;line-height:1.6">
+      On the phone: open this site in <b>Chrome</b> → menu (⋮) → <b>Add to Home screen</b>.
+      It will appear like a normal app and work without internet.
+    </div>
+  </div>
+
+  <div class="mut" style="text-align:center;font-size:12px;padding:20px 0">Dukaan v1.1 · offline-first shop billing</div>
+</section>
+</main>
+
+<!-- ================= CART BAR ================= -->
+<div id="cartBar">
+  <div id="cartItems" style="max-height:32vh;overflow-y:auto"></div>
+  <div class="row" style="padding-top:8px">
+    <div class="grow">
+      <div class="mut" style="font-size:12px">Total</div>
+      <div class="big" id="cartTotal">₹0</div>
+    </div>
+    <button class="btn pri" id="btnSave" style="padding:14px 22px">Save &amp; Print 🖨</button>
+  </div>
+</div>
+
+<!-- ================= NAV ================= -->
+<nav class="nav">
+  <button data-tab="bill" class="on">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
+    Bill
+  </button>
+  <button data-tab="stock">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/></svg>
+    Stock
+  </button>
+  <button data-tab="history">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+    History
+  </button>
+  <button data-tab="settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2.2" fill="#fff"/><circle cx="15" cy="12" r="2.2" fill="#fff"/><circle cx="7" cy="18" r="2.2" fill="#fff"/></svg>
+    Settings
+  </button>
+</nav>
+
+<!-- ================= DIALOGS ================= -->
+<dialog id="dlgProduct">
+  <h3 id="dlgPTitle">Add product</h3>
+  <label>Name</label><input id="pName" placeholder="Item name">
+  <label>Price (₹)</label><input id="pPrice" type="number" inputmode="decimal" min="0">
+  <div id="pStockRow"><label>Opening stock (sets)</label><input id="pStock" type="number" inputmode="numeric" min="0" value="0"></div>
+  <div class="ftr">
+    <button class="btn" id="pCancel">Cancel</button>
+    <button class="btn danger" id="pDelete" style="display:none">Delete</button>
+    <button class="btn pri" id="pSave">Save</button>
+  </div>
+</dialog>
+
+<dialog id="dlgBill">
+  <h3 id="billTitle">Bill</h3>
+  <div id="billPre"></div>
+  <div class="ftr">
+    <button class="btn" id="bClose">Close</button>
+    <button class="btn danger" id="bVoid">Void</button>
+    <button class="btn pri" id="bPrint">🖨 Print</button>
+  </div>
+</dialog>
+
+<dialog id="dlgPin">
+  <h3 id="pinTitle">Set PIN</h3>
+  <div id="pinCurRow"><label>Current PIN</label><input id="pinCur" type="password" inputmode="numeric"></div>
+  <div id="pinNewRows">
+    <label>New PIN (min 4 digits)</label><input id="pinNew" type="password" inputmode="numeric">
+    <label>Confirm new PIN</label><input id="pinNew2" type="password" inputmode="numeric">
+  </div>
+  <div id="pinErr" style="color:var(--bad);font-size:13px;min-height:18px;margin-top:6px"></div>
+  <div class="ftr">
+    <button class="btn" id="pinCancel">Cancel</button>
+    <button class="btn pri" id="pinSave">Save</button>
+  </div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* ============================================================
+   DUKAAN — offline-first inventory + rough-bill printing
+   for small shops. Single file, no build step.
+   ============================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const buzz = (p = 15) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100; // single money-rounding gate
+const money = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let toastT;
+function toast(msg, ms = 2400) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms);
+}
+async function sha256(s) {
+  if (crypto && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  // weak fallback (only if no secure context) — better than nothing
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
+}
+
+/* ---------------- database ---------------- */
+const db = new Dexie('dukaan');
+db.version(1).stores({
+  products: '++id, name',
+  bills:    '++id, ts',
+  movements:'++id, ts, productId',
+});
+
+let SET = { shopName: 'Dukaan', phone: '', address: '', footer: 'Thank you! Visit again.', pinHash: '' };
+try { Object.assign(SET, JSON.parse(localStorage.getItem('dk_set') || '{}')); } catch (e) {}
+const saveSet = () => localStorage.setItem('dk_set', JSON.stringify(SET));
+
+let PRODUCTS = [];
+let cart = [];   // {productId, name, price, qty}
+let activeTab = 'bill';
+
+const byId = id => PRODUCTS.find(p => p.id === id);
+
+async function loadProducts() { PRODUCTS = await db.products.orderBy('name').toArray(); }
+
+/* ---------------- tabs ---------------- */
+function showTab(name) {
+  activeTab = name;
+  $$('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+  $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  if (name === 'stock') renderStockTab();
+  if (name === 'history') renderHistory();
+  if (name === 'bill') renderBillTab();
+  updateCartBar();
+}
+
+/* ---------------- BILL TAB ---------------- */
+function renderBillTab() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = q ? PRODUCTS.filter(p => p.name.toLowerCase().includes(q)) : PRODUCTS;
+  const exact = q && PRODUCTS.some(p => p.name.toLowerCase() === q);
+  const qa = $('#quickAdd');
+  if (q && !exact) { qa.style.display = 'block'; if (!$('#qaName').value) $('#qaName').value = $('#search').value.trim(); }
+  else qa.style.display = 'none';
+
+  const el = $('#prodList');
+  if (!list.length) {
+    el.innerHTML = `<div class="card" style="text-align:center;color:var(--mut)">
+      ${q ? 'No items match.' : 'No products yet.<br>Add your first product above ⬆ or from the Stock tab.'}</div>`;
+    return;
+  }
+  el.innerHTML = list.map(p => `
+    <div class="item" data-add="${p.id}">
+      <div class="grow">
+        <div class="nm">${esc(p.name)}</div>
+        <div class="price">${money(p.price)}</div>
+      </div>
+      <span class="badge ${(p.stock || 0) <= 5 ? 'low' : ''}">${p.stock || 0} left</span>
+      <button class="btn pri sm" data-addbtn="${p.id}" aria-label="Add ${esc(p.name)} to bill">＋</button>
+    </div>`).join('');
+}
+
+function addToCart(id) {
+  const p = byId(id); if (!p) return;
+  const line = cart.find(c => c.productId === id);
+  if (line) line.qty++;
+  else cart.push({ productId: p.id, name: p.name, price: p.price, qty: 1 });
+  buzz(); updateCartBar();
+}
+function cartStep(pid, d) {
+  const line = cart.find(c => c.productId === pid); if (!line) return;
+  line.qty += d;
+  if (line.qty <= 0) cart = cart.filter(c => c.productId !== pid);
+  buzz(); updateCartBar();
+}
+function cartTotal() { return r2(cart.reduce((s, c) => s + r2(c.price * c.qty), 0)); }
+function updateCartBar() {
+  const bar = $('#cartBar');
+  bar.classList.toggle('on', activeTab === 'bill' && cart.length > 0);
+  $('#cartItems').innerHTML = cart.map(c => `
+    <div class="cartline">
+      <div class="grow">
+        <div class="nm" style="font-weight:600">${esc(c.name)}</div>
+        <div class="mut" style="font-size:13px">${money(c.price)} × ${c.qty} = <b>${money(c.price * c.qty)}</b></div>
+      </div>
+      <div class="stepper">
+        <button data-step="${c.productId}" data-d="-1" aria-label="Decrease quantity of ${esc(c.name)}">−</button>
+        <span>${c.qty}</span>
+        <button data-step="${c.productId}" data-d="1" aria-label="Increase quantity of ${esc(c.name)}">＋</button>
+      </div>
+    </div>`).join('');
+  $('#cartTotal').textContent = money(cartTotal());
+}
+
+async function quickAdd() {
+  const name = $('#qaName').value.trim();
+  const price = parseFloat($('#qaPrice').value);
+  if (!name || !(price > 0)) return toast('Enter name and price');
+  const id = await db.products.add({ name, price: r2(price), stock: 0, createdAt: Date.now() });
+  await loadProducts();
+  $('#search').value = ''; $('#qaPrice').value = ''; $('#qaName').value = '';
+  addToCart(id); renderBillTab();
+  toast(`"${name}" added ✔`);
+}
+
+async function saveBill() {
+  if (!cart.length) return;
+  const short = cart.filter(c => { const p = byId(c.productId); return p && c.qty > (p.stock || 0); });
+  if (short.length) {
+    const names = short.map(c => `${c.name} (stock ${byId(c.productId).stock || 0}, selling ${c.qty})`).join(', ');
+    if (!confirm(`Selling more than stock for: ${names}\n\nContinue anyway?`)) return;
+  }
+  const ts = Date.now();
+  let billId;
+  await db.transaction('rw', db.products, db.bills, db.movements, async () => {
+    for (const c of cart) {
+      const p = await db.products.get(c.productId);
+      if (p) await db.products.update(p.id, { stock: (p.stock || 0) - c.qty });
+      await db.movements.add({ ts, productId: c.productId, productName: c.name, type: 'sale', qty: c.qty });
+    }
+    billId = await db.bills.add({ ts, items: cart.map(c => ({ ...c })), total: cartTotal() });
+  });
+  cart = [];
+  await loadProducts();
+  renderBillTab(); updateCartBar(); buzz(40);
+  const bill = await db.bills.get(billId);
+  openBillDialog(bill, true);
+}
+
+/* ---------------- ESC/POS printing ---------------- */
+const W = 32; // 58mm paper ≈ 32 chars
+const san = s => String(s ?? '')
+  .replace(/₹/g, 'Rs.').replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
+  .replace(/[–—]/g, '-').replace(/[^\x20-\x7E\n]/g, '');
+const padC = (s, w = W) => { s = san(s).slice(0, w); return ' '.repeat(Math.max(0, (w - s.length) >> 1)) + s; };
+
+function buildBill(bill) {
+  const dt = new Date(bill.ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const text = [];
+  text.push(padC(SET.shopName));
+  if (SET.phone) text.push(padC('Ph: ' + SET.phone));
+  if (SET.address) text.push(padC(SET.address));
+  text.push(padC('Bill #' + String(bill.id).padStart(4, '0')));
+  text.push(padC(dt));
+  text.push('-'.repeat(W));
+  if (bill.voided) { text.push(padC('*** VOID ***')); }
+  for (const it of bill.items) {
+    text.push(san(it.name).slice(0, W));
+    const l = `${it.qty} x ${it.price}`, r = String(r2(it.qty * it.price));
+    text.push('  ' + l + ' '.repeat(Math.max(1, W - 2 - l.length - r.length)) + r);
+  }
+  text.push('-'.repeat(W));
+  text.push(padC(`TOTAL  Rs.${r2(bill.total)}`));
+  if (SET.footer) { text.push(''); text.push(padC(SET.footer)); }
+
+  const B = [];
+  const t = s => { for (const ch of san(s)) B.push(ch.charCodeAt(0)); };
+  const r = (...n) => B.push(...n);
+  r(27, 64);                                  // init
+  r(27, 97, 1); r(29, 33, 17); t(SET.shopName + '\n'); r(29, 33, 0); // centered, double
+  r(27, 97, 1);
+  if (SET.phone) t('Ph: ' + SET.phone + '\n');
+  if (SET.address) t(SET.address + '\n');
+  t('Bill #' + String(bill.id).padStart(4, '0') + '\n');
+  t(dt + '\n');
+  r(27, 97, 0); t('-'.repeat(W) + '\n');
+  if (bill.voided) { r(27, 97, 1); r(27, 69, 1); t('*** VOID ***\n'); r(27, 69, 0); r(27, 97, 0); }
+  for (const it of bill.items) {
+    t(san(it.name).slice(0, W) + '\n');
+    const l = `${it.qty} x ${it.price}`, rr = String(r2(it.qty * it.price));
+    t('  ' + l + ' '.repeat(Math.max(1, W - 2 - l.length - rr.length)) + rr + '\n');
+  }
+  t('-'.repeat(W) + '\n');
+  r(27, 97, 1); r(27, 69, 1); r(29, 33, 17); t(`TOTAL  Rs.${r2(bill.total)}\n`); r(29, 33, 0); r(27, 69, 0);
+  if (SET.footer) t('\n'), t(SET.footer + '\n');
+  r(27, 100, 4);                              // feed past the manual tear bar (58mm portables have no auto-cutter)
+  return { text: text.join('\n'), bytes: new Uint8Array(B) };
+}
+
+const PRINTER = { device: null, char: null };
+const BT_SERVICES = [
+  '0000ff00-0000-1000-8000-00805f9b34fb',
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  '0000fee7-0000-1000-8000-00805f9b34fb',
+  '0000ffb0-0000-1000-8000-00805f9b34fb',
+  '0000fff0-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',   // HM-10 / CC2541 module — very common in budget printers
+  '0000ae00-0000-1000-8000-00805f9b34fb',   // common in BMA/JCS-class firmware
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  '6e400001-b5a3-f393-e0a9-e50e24dcca9e',   // Nordic UART Service
+];
+function prStatus(s) { $('#prStatus').textContent = s; }
+
+async function setupPrinter(device) {
+  PRINTER.device = device;
+  prStatus('Connecting…');
+  const server = await device.gatt.connect();
+  let found = null;
+  const services = await server.getPrimaryServices();
+  for (const svc of services) {
+    const chars = await svc.getCharacteristics();
+    for (const c of chars) {
+      if (c.properties.write || c.properties.writeWithoutResponse) { found = c; break; }
+    }
+    if (found) break;
+  }
+  if (!found) { prStatus('No writable channel'); throw new Error('Printer has no writable channel — note the printer model and ask for support.'); }
+  PRINTER.char = found;
+  device.addEventListener('gattserverdisconnected', () => { PRINTER.char = null; prStatus('Disconnected'); });
+  prStatus('✔ ' + (device.name || 'Printer'));
+}
+
+async function connectPrinter() {
+  if (!navigator.bluetooth) { toast('Bluetooth not supported in this browser. Use Chrome on the Android phone.'); return; }
+  try {
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BT_SERVICES });
+    localStorage.setItem('dk_bt_id', device.id);
+    await setupPrinter(device);
+    toast('Printer connected ✔');
+  } catch (e) {
+    if (e.name === 'NotFoundError') return; // user cancelled
+    prStatus('Failed'); toast('Connect failed: ' + e.message);
+  }
+}
+
+async function reconnectPrinter() {
+  const id = localStorage.getItem('dk_bt_id');
+  if (!id || !navigator.bluetooth || !navigator.bluetooth.getDevices) throw new Error('No printer paired yet. Settings → Connect.');
+  const devices = await navigator.bluetooth.getDevices();
+  const dev = devices.find(d => d.id === id);
+  if (!dev) throw new Error('Saved printer not found. Settings → Connect.');
+  await setupPrinter(dev);
+}
+
+async function printBytes(u8) {
+  if (!PRINTER.char) await reconnectPrinter();
+  const CH = 20;
+  for (let i = 0; i < u8.length; i += CH) {
+    const chunk = u8.slice(i, i + CH);
+    if (PRINTER.char.properties.write) await PRINTER.char.writeValue(chunk);
+    else await PRINTER.char.writeValueWithoutResponse(chunk);
+    if (i % 200 === 199) await sleep(40);
+  }
+}
+
+async function doPrint(bill) {
+  try {
+    const { bytes } = buildBill(bill);
+    try { await printBytes(bytes); }
+    catch (e1) { PRINTER.char = null; await sleep(300); await printBytes(bytes); } // one retry w/ reconnect
+    buzz(60); toast('Bill sent to printer ✔');
+  } catch (e) {
+    toast('Print failed: ' + e.message, 4000);
+  }
+}
+
+async function testPrint() {
+  const bill = { id: 0, ts: Date.now(), total: 10,
+    items: [{ name: 'TEST PRINT', price: 10, qty: 1 }] };
+  await doPrint(bill);
+}
+
+function openBillDialog(bill, isNew) {
+  const { text } = buildBill(bill);
+  $('#billTitle').textContent = (bill.id ? 'Bill #' + String(bill.id).padStart(4, '0') : 'Bill') + '  ·  ' + money(bill.total) + (bill.voided ? '  ·  VOID' : '');
+  $('#billPre').textContent = text;
+  $('#bPrint').onclick = () => doPrint(bill);
+  $('#bVoid').style.display = bill.id && !bill.voided ? '' : 'none';
+  $('#bVoid').onclick = () => voidBill(bill);
+  $('#dlgBill').showModal();
+  if (isNew) toast('Bill saved ✔');
+}
+
+async function voidBill(bill) {
+  if (!bill || !bill.id || bill.voided) return;
+  if (!confirm(`Void Bill #${String(bill.id).padStart(4, '0')}?\n\nStock will be restored and the bill excluded from totals. This cannot be undone.`)) return;
+  const ts = Date.now();
+  await db.transaction('rw', db.products, db.bills, db.movements, async () => {
+    for (const it of bill.items) {
+      if (it.productId == null) continue;
+      const p = await db.products.get(it.productId);
+      if (p) await db.products.update(p.id, { stock: (p.stock || 0) + it.qty });
+      await db.movements.add({ ts, productId: it.productId, productName: it.name, type: 'void', qty: it.qty, note: 'Bill #' + String(bill.id).padStart(4, '0') + ' voided' });
+    }
+    await db.bills.update(bill.id, { voided: true, voidedTs: ts });
+  });
+  $('#dlgBill').close();
+  await loadProducts();
+  renderHistory(); renderStockTab(); renderBillTab();
+  buzz(40); toast('Bill voided · stock restored ✔');
+}
+
+/* ---------------- STOCK TAB ---------------- */
+function renderStockTab() {
+  const el = $('#stockList');
+  el.innerHTML = PRODUCTS.length ? PRODUCTS.map(p => `
+    <div class="item" data-edit="${p.id}">
+      <div class="grow">
+        <div class="nm">${esc(p.name)}</div>
+        <div class="price">${money(p.price)}</div>
+      </div>
+      <span class="badge ${(p.stock || 0) <= 5 ? 'low' : ''}">${p.stock || 0} sets</span>
+      <span class="mut">›</span>
+    </div>`).join('')
+    : '<div class="card" style="text-align:center;color:var(--mut)">No products yet. Tap “Add product”.</div>';
+
+  const sel = $('#mvProduct');
+  const cur = sel.value;
+  sel.innerHTML = PRODUCTS.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  if (cur && byId(+cur)) sel.value = cur;
+
+  renderMoves();
+}
+
+async function renderMoves() {
+  const moves = await db.movements.orderBy('ts').reverse().limit(25).toArray();
+  const chip = { sale: '<span class="badge">SALE</span>', in: '<span class="badge in">IN</span>', out: '<span class="badge out">OUT</span>', rep: '<span class="badge rep">REPL</span>', void: '<span class="badge void">VOID</span>' };
+  $('#moveList').innerHTML = moves.length ? moves.map(m => {
+    const sign = m.type === 'in' || m.type === 'void' ? '+' : '−';
+    const d = new Date(m.ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return `<div class="item">
+      <div class="grow">
+        <div class="nm">${esc(m.productName)} ${m.note ? '<span class="mut" style="font-weight:400;font-size:13px">· ' + esc(m.note) + '</span>' : ''}</div>
+        <div class="mut" style="font-size:12px">${d}</div>
+      </div>
+      ${chip[m.type] || ''}
+      <b style="color:${m.type === 'in' || m.type === 'void' ? 'var(--ok)' : 'var(--bad)'}">${sign}${m.qty}</b>
+    </div>`;
+  }).join('') : '<div class="card" style="text-align:center;color:var(--mut)">No movements yet.</div>';
+}
+
+let mvType = 'in';
+async function submitMovement() {
+  const pid = +$('#mvProduct').value;
+  const qty = parseInt($('#mvQty').value, 10);
+  const note = $('#mvNote').value.trim();
+  if (!pid || !(qty > 0)) return toast('Pick product and quantity');
+  const p = byId(pid); if (!p) return;
+  const delta = mvType === 'in' ? qty : -qty;
+  const ts = Date.now();
+  await db.transaction('rw', db.products, db.movements, async () => {
+    await db.products.update(pid, { stock: (p.stock || 0) + delta });
+    await db.movements.add({ ts, productId: pid, productName: p.name, type: mvType, qty, note });
+  });
+  $('#mvQty').value = 1; $('#mvNote').value = '';
+  await loadProducts(); renderStockTab(); buzz();
+  toast(`Stock updated: ${p.name} ${delta > 0 ? '+' : ''}${delta} ✔`);
+}
+
+/* product add/edit dialog */
+let editId = null;
+function openProductDialog(id) {
+  editId = id || null;
+  const p = id ? byId(id) : null;
+  $('#dlgPTitle').textContent = p ? 'Edit product' : 'Add product';
+  $('#pName').value = p ? p.name : '';
+  $('#pPrice').value = p ? p.price : '';
+  $('#pStock').value = p ? p.stock : 0;
+  $('#pStockRow').style.display = p ? 'none' : 'block';
+  $('#pDelete').style.display = p ? 'block' : 'none';
+  $('#dlgProduct').showModal();
+  setTimeout(() => $('#pName').focus(), 50);
+}
+async function saveProduct() {
+  const name = $('#pName').value.trim();
+  const price = parseFloat($('#pPrice').value);
+  if (!name || !(price >= 0)) return toast('Name and price required');
+  if (editId) {
+    await db.products.update(editId, { name, price: r2(price) });
+  } else {
+    const stock = parseInt($('#pStock').value, 10) || 0;
+    await db.transaction('rw', db.products, db.movements, async () => {
+      const id = await db.products.add({ name, price: r2(price), stock, createdAt: Date.now() });
+      if (stock > 0) await db.movements.add({ ts: Date.now(), productId: id, productName: name, type: 'in', qty: stock, note: 'Opening stock' });
+    });
+  }
+  $('#dlgProduct').close();
+  await loadProducts(); renderStockTab(); renderBillTab(); buzz();
+  toast('Saved ✔');
+}
+async function deleteProduct() {
+  if (!editId) return;
+  const p = byId(editId);
+  if (!confirm(`Delete "${p.name}"? Old bills keep their copy.`)) return;
+  await db.products.delete(editId);
+  $('#dlgProduct').close();
+  await loadProducts(); renderStockTab(); renderBillTab();
+  toast('Deleted');
+}
+
+/* ---------------- HISTORY TAB ---------------- */
+const dayKey = ts => new Date(ts).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' });
+
+async function renderHistory() {
+  const bills = await db.bills.orderBy('ts').reverse().limit(500).toArray();
+  const live = bills.filter(b => !b.voided);
+  const today = new Date().setHours(0, 0, 0, 0);
+  const tBills = live.filter(b => b.ts >= today);
+  $('#stBills').textContent = tBills.length;
+  $('#stSum').textContent = money(r2(tBills.reduce((s, b) => s + b.total, 0)));
+
+  const groups = {};
+  for (const b of live) (groups[dayKey(b.ts)] ??= []).push(b);
+  $('#histList').innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([day, arr]) => `
+    <div class="dayhead"><span>${day}</span><span>${money(r2(arr.reduce((s, b) => s + b.total, 0)))}</span></div>
+    ${arr.map(b => `
+      <div class="item" data-bill="${b.id}">
+        <div class="grow">
+          <div class="nm">Bill #${String(b.id).padStart(4, '0')} · ${b.items.length} item${b.items.length > 1 ? 's' : ''}</div>
+          <div class="mut" style="font-size:12px">${new Date(b.ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} · ${b.items.map(i => esc(i.name)).join(', ').slice(0, 60)}</div>
+        </div>
+        <b style="color:var(--pri)">${money(b.total)}</b>
+      </div>`).join('')}`).join('')
+    + bills.filter(b => b.voided).map(b => `
+      <div class="item" data-bill="${b.id}" style="opacity:.65">
+        <div class="grow">
+          <div class="nm" style="text-decoration:line-through">Bill #${String(b.id).padStart(4, '0')} · ${b.items.length} item${b.items.length > 1 ? 's' : ''}</div>
+          <div class="mut" style="font-size:12px">voided ${b.voidedTs ? new Date(b.voidedTs).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : ''}</div>
+        </div>
+        <span class="badge low">VOID</span>
+        <b style="text-decoration:line-through;color:var(--mut)">${money(b.total)}</b>
+      </div>`).join('')
+    : '<div class="card" style="text-align:center;color:var(--mut)">No bills yet.</div>';
+}
+
+/* ---------------- PIN ---------------- */
+function isLocked() { return !!SET.pinHash && sessionStorage.getItem('dk_ok') !== '1'; }
+function showLock(on) { $('#lock').classList.toggle('on', on); if (on) setTimeout(() => $('#lockPin').focus(), 50); }
+async function tryUnlock() {
+  const v = $('#lockPin').value;
+  if (await sha256(v + '|dukaan') === SET.pinHash) {
+    sessionStorage.setItem('dk_ok', '1');
+    $('#lockPin').value = ''; $('#lockErr').textContent = '';
+    showLock(false); buzz(30);
+  } else {
+    $('#lockErr').textContent = 'Wrong PIN — try again';
+    $('#lock').classList.remove('shake'); void $('#lock').offsetWidth; $('#lock').classList.add('shake');
+    $('#lockPin').value = '';
+  }
+}
+let pinMode = 'set';
+function openPinDialog(mode) {
+  pinMode = mode;
+  $('#pinTitle').textContent = mode === 'remove' ? 'Remove PIN' : 'Set / change PIN';
+  $('#pinCurRow').style.display = SET.pinHash ? 'block' : 'none';
+  $('#pinNewRows').style.display = mode === 'remove' ? 'none' : 'block';
+  $('#pinErr').textContent = '';
+  ['pinCur', 'pinNew', 'pinNew2'].forEach(i => $('#' + i).value = '');
+  $('#dlgPin').showModal();
+}
+async function savePin() {
+  $('#pinErr').textContent = '';
+  if (SET.pinHash) {
+    const cur = await sha256($('#pinCur').value + '|dukaan');
+    if (cur !== SET.pinHash) { $('#pinErr').textContent = 'Current PIN is wrong'; return; }
+  }
+  if (pinMode === 'remove') { SET.pinHash = ''; saveSet(); $('#dlgPin').close(); toast('PIN removed'); return; }
+  const a = $('#pinNew').value, b = $('#pinNew2').value;
+  if (a.length < 4) { $('#pinErr').textContent = 'Minimum 4 digits'; return; }
+  if (a !== b) { $('#pinErr').textContent = 'PINs do not match'; return; }
+  SET.pinHash = await sha256(a + '|dukaan'); saveSet();
+  $('#dlgPin').close(); toast('PIN set ✔');
+}
+
+/* ---------------- BACKUP ---------------- */
+async function exportBackup() {
+  const data = {
+    v: 2, exportedAt: new Date().toISOString(),
+    settings: { shopName: SET.shopName, phone: SET.phone, address: SET.address, footer: SET.footer },
+    products: await db.products.toArray(),
+    bills: await db.bills.toArray(),
+    movements: await db.movements.toArray(),
+  };
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'dukaan-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click(); URL.revokeObjectURL(a.href);
+  toast('Backup downloaded ✔ Save it to Drive!');
+}
+
+function validBackup(d) {
+  return d && Array.isArray(d.products) && Array.isArray(d.bills);
+}
+
+// Apply backup settings to live state + UI. Never touches pinHash
+// (exports exclude it, and Object.assign only copies the 4 keys present).
+function restoreSettings(s) {
+  if (!s || typeof s !== 'object') return;
+  Object.assign(SET, { shopName: s.shopName, phone: s.phone, address: s.address, footer: s.footer });
+  saveSet();
+  $('#shopTitle').textContent = SET.shopName;
+  $('#setName').value = SET.shopName === 'Dukaan' ? '' : SET.shopName;
+  $('#setName').placeholder = SET.shopName;
+  $('#setPhone').value = SET.phone; $('#setAddr').value = SET.address; $('#setFooter').value = SET.footer;
+}
+
+// Replace: wipe everything, restore backup verbatim (keeps original IDs).
+async function importReplace(data) {
+  if (!confirm('This will DELETE all current data and replace it with the backup.\n\nContinue?')) return false;
+  await db.transaction('rw', db.products, db.bills, db.movements, async () => {
+    await Promise.all([db.products.clear(), db.bills.clear(), db.movements.clear()]);
+    await db.products.bulkAdd(data.products);
+    await db.bills.bulkAdd(data.bills);
+    if (data.movements) await db.movements.bulkAdd(data.movements);
+  });
+  return true;
+}
+
+// Merge: insert with NEW ids (no collisions), remap product references.
+// Bills are immutable snapshots, so they never point at live stock — only
+// movements need productId remapping. Items keep their original productId
+// only where a matching product exists in the merged set; otherwise null.
+async function importMerge(data) {
+  const pidMap = new Map();
+  await db.transaction('rw', db.products, db.bills, db.movements, async () => {
+    for (const p of data.products) {
+      const { id, ...rest } = p;
+      pidMap.set(id, await db.products.add(rest));
+    }
+    for (const b of data.bills) {
+      const { id, ...rest } = b;
+      rest.items = (b.items || []).map(it => ({ ...it, productId: pidMap.get(it.productId) ?? null }));
+      await db.bills.add(rest);
+    }
+    for (const m of (data.movements || [])) {
+      const { id, ...rest } = m;
+      rest.productId = pidMap.get(m.productId) ?? null;
+      await db.movements.add(rest);
+    }
+  });
+}
+
+async function importBackup(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (!validBackup(data)) { toast('Not a valid backup file'); return; }
+    const counts = `${data.products.length} products, ${data.bills.length} bills, ${data.movements?.length || 0} movements`;
+    // Replace first (restores exact state); declining offers merge (adds without overwriting).
+    if (confirm(`Restore this backup?\n\n${counts}\n\nOK = REPLACE all current data with the backup`)) {
+      if (await importReplace(data)) {
+        restoreSettings(data.settings);
+        await loadProducts(); renderBillTab(); renderStockTab(); renderHistory();
+        toast('Backup restored ✔');
+      }
+      return;
+    }
+    if (confirm(`MERGE instead? Adds the backup alongside current data (no deletions, IDs remapped to avoid conflicts).\n\n${counts}`)) {
+      await importMerge(data);
+      restoreSettings(data.settings);
+      await loadProducts(); renderBillTab(); renderStockTab(); renderHistory();
+      toast('Backup merged ✔');
+    }
+  } catch (e) { toast('Import failed: ' + e.message); }
+}
+
+/* ---------------- EVENTS ---------------- */
+$$('.nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+$('#search').addEventListener('input', renderBillTab);
+$('#qaBtn').addEventListener('click', quickAdd);
+$('#btnSave').addEventListener('click', saveBill);
+
+document.addEventListener('click', e => {
+  const ab = e.target.closest('[data-addbtn]');
+  if (ab) { addToCart(+ab.dataset.addbtn); return; }
+  const row = e.target.closest('[data-add]');
+  if (row) { addToCart(+row.dataset.add); return; }
+  const st = e.target.closest('[data-step]');
+  if (st) { cartStep(+st.dataset.step, +st.dataset.d); return; }
+  const ed = e.target.closest('[data-edit]');
+  if (ed) { openProductDialog(+ed.dataset.edit); return; }
+  const bl = e.target.closest('[data-bill]');
+  if (bl) { db.bills.get(+bl.dataset.bill).then(b => b && openBillDialog(b, false)); return; }
+});
+
+$('#mvSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  mvType = b.dataset.v;
+  $$('#mvSeg button').forEach(x => x.classList.toggle('on', x === b));
+});
+$('#mvBtn').addEventListener('click', submitMovement);
+
+$('#btnNewProduct').addEventListener('click', () => openProductDialog(null));
+$('#pCancel').addEventListener('click', () => $('#dlgProduct').close());
+$('#pSave').addEventListener('click', saveProduct);
+$('#pDelete').addEventListener('click', deleteProduct);
+$('#bClose').addEventListener('click', () => $('#dlgBill').close());
+$('#lockBtn').addEventListener('click', tryUnlock);
+$('#lockPin').addEventListener('keydown', e => { if (e.key === 'Enter') tryUnlock(); });
+
+$('#btnSaveShop').addEventListener('click', () => {
+  SET.shopName = $('#setName').value.trim() || 'Dukaan';
+  SET.phone = $('#setPhone').value.trim();
+  SET.address = $('#setAddr').value.trim();
+  SET.footer = $('#setFooter').value.trim();
+  saveSet();
+  $('#shopTitle').textContent = SET.shopName;
+  toast('Shop details saved ✔');
+});
+$('#btnBtConnect').addEventListener('click', connectPrinter);
+$('#btnTestPrint').addEventListener('click', testPrint);
+$('#btnBtForget').addEventListener('click', () => {
+  localStorage.removeItem('dk_bt_id');
+  PRINTER.char = null; if (PRINTER.device) { try { PRINTER.device.forget(); } catch (e) {} PRINTER.device = null; }
+  prStatus('Not connected'); toast('Printer forgotten');
+});
+$('#btnSetPin').addEventListener('click', () => openPinDialog('set'));
+$('#btnClearPin').addEventListener('click', () => { if (SET.pinHash) openPinDialog('remove'); else toast('No PIN set'); });
+$('#pinCancel').addEventListener('click', () => $('#dlgPin').close());
+$('#pinSave').addEventListener('click', savePin);
+$('#btnExport').addEventListener('click', exportBackup);
+$('#btnImport').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', e => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ''; });
+
+/* install prompt */
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  $('#btnInstall').style.display = 'block';
+});
+$('#btnInstall').addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  if (outcome === 'accepted') { $('#btnInstall').style.display = 'none'; toast('Installed! 🎉'); }
+  deferredPrompt = null;
+});
+
+/* service worker: register + update prompt.
+   sw.js waits in "waiting" until we send SKIP_WAITING, so a reload
+   never interrupts a bill mid-entry. */
+let swReg = null;
+let swReloading = false;
+function showUpdateBar() { $('#updateBar').classList.add('on'); }
+$('#btnUpdate').addEventListener('click', () => {
+  if (swReg && swReg.waiting) swReg.waiting.postMessage('SKIP_WAITING');
+});
+navigator.serviceWorker.addEventListener('controllerchange', () => {
+  if (swReloading) return;
+  swReloading = true; location.reload();
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js')
+    .then(reg => {
+      swReg = reg;
+      if (reg.waiting && navigator.serviceWorker.controller) showUpdateBar();
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar();
+        });
+      });
+    })
+    .catch(() => {});
+}
+
+/* clock in app bar */
+setInterval(() => {
+  $('#clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}, 10000);
+$('#clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+/* ---------------- INIT ---------------- */
+async function init() {
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {} // never evict our DB
+  $('#setName').value = SET.shopName === 'Dukaan' ? '' : SET.shopName;
+  $('#setName').placeholder = SET.shopName;
+  $('#setPhone').value = SET.phone; $('#setAddr').value = SET.address; $('#setFooter').value = SET.footer;
+  $('#shopTitle').textContent = SET.shopName;
+
+  await loadProducts();
+  renderBillTab();
+
+  if (isLocked()) showLock(true);
+
+  // silent printer reconnect
+  if (navigator.bluetooth && navigator.bluetooth.getDevices && localStorage.getItem('dk_bt_id')) {
+    try {
+      const devices = await navigator.bluetooth.getDevices();
+      const dev = devices.find(d => d.id === localStorage.getItem('dk_bt_id'));
+      if (dev) await setupPrinter(dev);
+    } catch (e) { /* printer off — fine */ }
+  }
+}
+init();
+</script>
+</body>
+</html>

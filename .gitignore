@@ -1,0 +1,15 @@
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Logs & temp files
+*.log
+scratch/
+pi-session-*.html
+
+# Deployment & tooling
+.vercel
+node_modules/
+
+# Private / review notes
+REVIEW.md
