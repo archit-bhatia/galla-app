@@ -1,6 +1,6 @@
-/* Dukaan service worker — offline-first, with sane update behavior.
+/* Galla service worker — offline-first, with sane update behavior.
    IMPORTANT: bump VERSION on every deploy, see DEPLOYMENT.md */
-const VERSION = 'dukaan-v2';
+const VERSION = 'galla-v1';
 const ASSETS = [
   './',
   './index.html',

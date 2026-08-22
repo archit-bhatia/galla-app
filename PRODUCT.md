@@ -1,8 +1,8 @@
-# Product Context — Dukaan
+# Product Context — Galla
 
 ## What it is
 
-Dukaan is a single-purpose Progressive Web App for small shopkeepers who
+Galla is a single-purpose Progressive Web App for small shopkeepers who
 currently track inventory and write bills on paper. It runs entirely on one
 phone, works without internet, and prints physical bills on a cheap Bluetooth
 thermal printer.

@@ -1,4 +1,4 @@
-# Architecture — Dukaan
+# Architecture — Galla
 
 ## Stack
 
@@ -63,7 +63,7 @@ Known transport limits (accepted for v1):
 
 ## Service worker & updates
 
-`sw.js` uses `VERSION = 'dukaan-vN'`:
+`sw.js` uses `VERSION = 'galla-vN'`:
 
 - Pages (`mode === 'navigate'`): **network-first**, cache fallback → users get
   new HTML immediately when online; offline still works.

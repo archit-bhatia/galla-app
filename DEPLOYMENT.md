@@ -1,10 +1,10 @@
-# Deployment — Dukaan
+# Deployment — Galla
 
 ## One-time setup
 
 ```bash
 npm i -g vercel
-cd /path/to/dukaan-app
+cd /path/to/galla-app
 vercel --prod
 ```
 
@@ -17,7 +17,7 @@ service worker.
 **Bump `VERSION` in `sw.js` on EVERY deploy.**
 
 ```js
-const VERSION = 'dukaan-v2';   // → 'dukaan-v3', 'dukaan-v4', ...
+const VERSION = 'galla-v1';   // → 'galla-v2', 'galla-v3', ...
 ```
 
 Why: static assets are served cache-first from a cache keyed by `VERSION`.
@@ -49,7 +49,7 @@ Reload.
 1. Buy a printer whose listing says **Bluetooth 4.0 / BLE** — classic-Bluetooth-only
    printers cannot be reached by any browser
 2. Turn the printer on, keep it near the phone
-3. Dukaan → Settings → Printer → **Connect** → pick it from the popup
+3. Galla → Settings → Printer → **Connect** → pick it from the popup
 4. Tap **Test print**
 5. If nothing prints: note the exact model, try again (some models need a
    different BLE service); if still dead, exchange it for another BLE model

@@ -1,4 +1,4 @@
-# Dukaan — Shop Billing & Inventory
+# Galla — Shop Billing & Inventory
 
 An offline-first Progressive Web App for small shops: track stock, create rough
 bills, and print them on a cheap 58mm Bluetooth thermal printer. All data stays

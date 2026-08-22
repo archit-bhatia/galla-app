@@ -1,6 +1,6 @@
 {
-  "name": "Dukaan — Shop Billing & Inventory",
-  "short_name": "Dukaan",
+  "name": "Galla — Shop Billing & Inventory",
+  "short_name": "Galla",
   "description": "Offline-first inventory tracking and thermal-printer billing for small shops",
   "start_url": "./",
   "scope": "./",

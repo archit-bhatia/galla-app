@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#c2410c">
-<title>Dukaan</title>
+<title>Galla</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -170,7 +170,7 @@ label{display:block;font-size:13px;font-weight:700;color:var(--mut);margin:10px 
   <div class="logo">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
   </div>
-  <b id="shopTitle">Dukaan</b>
+  <b id="shopTitle">Galla</b>
   <small id="clock"></small>
 </header>
 
@@ -292,7 +292,7 @@ label{display:block;font-size:13px;font-weight:700;color:var(--mut);margin:10px 
     </div>
   </div>
 
-  <div class="mut" style="text-align:center;font-size:12px;padding:20px 0">Dukaan v1.1 · offline-first shop billing</div>
+  <div class="mut" style="text-align:center;font-size:12px;padding:20px 0">Galla v1.1 · offline-first shop billing</div>
 </section>
 </main>
 
@@ -370,7 +370,7 @@ label{display:block;font-size:13px;font-weight:700;color:var(--mut);margin:10px 
 <script>
 'use strict';
 /* ============================================================
-   DUKAAN — offline-first inventory + rough-bill printing
+   GALLA — offline-first inventory + rough-bill printing
    for small shops. Single file, no build step.
    ============================================================ */
 const $ = s => document.querySelector(s);
@@ -400,16 +400,16 @@ async function sha256(s) {
 }
 
 /* ---------------- database ---------------- */
-const db = new Dexie('dukaan');
+const db = new Dexie('galla');
 db.version(1).stores({
   products: '++id, name',
   bills:    '++id, ts',
   movements:'++id, ts, productId',
 });
 
-let SET = { shopName: 'Dukaan', phone: '', address: '', footer: 'Thank you! Visit again.', pinHash: '' };
-try { Object.assign(SET, JSON.parse(localStorage.getItem('dk_set') || '{}')); } catch (e) {}
-const saveSet = () => localStorage.setItem('dk_set', JSON.stringify(SET));
+let SET = { shopName: 'Galla', phone: '', address: '', footer: 'Thank you! Visit again.', pinHash: '' };
+try { Object.assign(SET, JSON.parse(localStorage.getItem('galla_set') || localStorage.getItem('dk_set') || '{}')); } catch (e) {}
+const saveSet = () => localStorage.setItem('galla_set', JSON.stringify(SET));
 
 let PRODUCTS = [];
 let cart = [];   // {productId, name, price, qty}
@@ -825,7 +825,7 @@ function isLocked() { return !!SET.pinHash && sessionStorage.getItem('dk_ok') !=
 function showLock(on) { $('#lock').classList.toggle('on', on); if (on) setTimeout(() => $('#lockPin').focus(), 50); }
 async function tryUnlock() {
   const v = $('#lockPin').value;
-  if (await sha256(v + '|dukaan') === SET.pinHash) {
+  if (await sha256(v + '|galla') === SET.pinHash) {
     sessionStorage.setItem('dk_ok', '1');
     $('#lockPin').value = ''; $('#lockErr').textContent = '';
     showLock(false); buzz(30);
@@ -848,14 +848,14 @@ function openPinDialog(mode) {
 async function savePin() {
   $('#pinErr').textContent = '';
   if (SET.pinHash) {
-    const cur = await sha256($('#pinCur').value + '|dukaan');
+    const cur = await sha256($('#pinCur').value + '|galla');
     if (cur !== SET.pinHash) { $('#pinErr').textContent = 'Current PIN is wrong'; return; }
   }
   if (pinMode === 'remove') { SET.pinHash = ''; saveSet(); $('#dlgPin').close(); toast('PIN removed'); return; }
   const a = $('#pinNew').value, b = $('#pinNew2').value;
   if (a.length < 4) { $('#pinErr').textContent = 'Minimum 4 digits'; return; }
   if (a !== b) { $('#pinErr').textContent = 'PINs do not match'; return; }
-  SET.pinHash = await sha256(a + '|dukaan'); saveSet();
+  SET.pinHash = await sha256(a + '|galla'); saveSet();
   $('#dlgPin').close(); toast('PIN set ✔');
 }
 
@@ -871,7 +871,7 @@ async function exportBackup() {
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'dukaan-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.download = 'galla-backup-' + new Date().toISOString().slice(0, 10) + '.json';
   a.click(); URL.revokeObjectURL(a.href);
   toast('Backup downloaded ✔ Save it to Drive!');
 }
@@ -887,7 +887,7 @@ function restoreSettings(s) {
   Object.assign(SET, { shopName: s.shopName, phone: s.phone, address: s.address, footer: s.footer });
   saveSet();
   $('#shopTitle').textContent = SET.shopName;
-  $('#setName').value = SET.shopName === 'Dukaan' ? '' : SET.shopName;
+  $('#setName').value = SET.shopName === 'Galla' ? '' : SET.shopName;
   $('#setName').placeholder = SET.shopName;
   $('#setPhone').value = SET.phone; $('#setAddr').value = SET.address; $('#setFooter').value = SET.footer;
 }
@@ -986,7 +986,7 @@ $('#lockBtn').addEventListener('click', tryUnlock);
 $('#lockPin').addEventListener('keydown', e => { if (e.key === 'Enter') tryUnlock(); });
 
 $('#btnSaveShop').addEventListener('click', () => {
-  SET.shopName = $('#setName').value.trim() || 'Dukaan';
+  SET.shopName = $('#setName').value.trim() || 'Galla';
   SET.phone = $('#setPhone').value.trim();
   SET.address = $('#setAddr').value.trim();
   SET.footer = $('#setFooter').value.trim();
@@ -1061,7 +1061,7 @@ $('#clock').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digi
 /* ---------------- INIT ---------------- */
 async function init() {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {} // never evict our DB
-  $('#setName').value = SET.shopName === 'Dukaan' ? '' : SET.shopName;
+  $('#setName').value = SET.shopName === 'Galla' ? '' : SET.shopName;
   $('#setName').placeholder = SET.shopName;
   $('#setPhone').value = SET.phone; $('#setAddr').value = SET.address; $('#setFooter').value = SET.footer;
   $('#shopTitle').textContent = SET.shopName;
