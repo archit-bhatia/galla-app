@@ -180,6 +180,12 @@ label{display:block;font-size:13px;font-weight:700;color:var(--mut);margin:10px 
   <button class="btn sm pri" id="btnUpdate">Reload</button>
 </div>
 
+<!-- ================= INSTALL BANNER ================= -->
+<div id="installBar" class="row card" style="display:none;margin:10px 14px 0;background:#ffedd5;border:1px solid #fed7aa;box-shadow:0 2px 6px rgba(194,65,12,.08)">
+  <span class="grow" style="font-size:14px;font-weight:700;color:#9a3412">📲 Install Galla on home screen</span>
+  <button class="btn sm pri" id="btnInstallTop">Install</button>
+</div>
+
 <main>
 <!-- ================= TAB: BILL ================= -->
 <section id="tab-bill" class="tab active">
@@ -1011,17 +1017,25 @@ $('#importFile').addEventListener('change', e => { if (e.target.files[0]) import
 
 /* install prompt */
 let deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault(); deferredPrompt = e;
-  $('#btnInstall').style.display = 'block';
-});
-$('#btnInstall').addEventListener('click', async () => {
+const handleInstall = async () => {
   if (!deferredPrompt) return;
   deferredPrompt.prompt();
   const { outcome } = await deferredPrompt.userChoice;
-  if (outcome === 'accepted') { $('#btnInstall').style.display = 'none'; toast('Installed! 🎉'); }
+  if (outcome === 'accepted') {
+    $('#btnInstall').style.display = 'none';
+    const bar = $('#installBar'); if (bar) bar.style.display = 'none';
+    toast('Installed! 🎉');
+  }
   deferredPrompt = null;
+};
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  $('#btnInstall').style.display = 'block';
+  const bar = $('#installBar'); if (bar) bar.style.display = 'flex';
 });
+$('#btnInstall').addEventListener('click', handleInstall);
+const btnTop = $('#btnInstallTop');
+if (btnTop) btnTop.addEventListener('click', handleInstall);
 
 /* service worker: register + update prompt.
    sw.js waits in "waiting" until we send SKIP_WAITING, so a reload

@@ -1,6 +1,6 @@
 /* Galla service worker — offline-first, with sane update behavior.
    IMPORTANT: bump VERSION on every deploy, see DEPLOYMENT.md */
-const VERSION = 'galla-v1';
+const VERSION = 'galla-v2';
 const ASSETS = [
   './',
   './index.html',
