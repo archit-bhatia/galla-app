@@ -1,6 +1,6 @@
 # Galla
 
-A small-shop app for one Android phone: bills, old bills, replacements and prices. Bills go out on WhatsApp as a picture or a message. Works offline.
+A small-shop app for one Android phone: items with prices, bills and old bills. Bills go out on WhatsApp as a picture or a message. Works offline.
 
 | File | What it does |
 |---|---|
@@ -10,6 +10,9 @@ A small-shop app for one Android phone: bills, old bills, replacements and price
 | `cloud.js` | Locks a copy on the phone and sends it to the online store |
 | `api/backup.js`, `lib/backup-api.js` | The online store's only door |
 | `sw.js` | Offline use and updates |
+
+## Parts that are switched off
+`ON` at the top of `app.js` hides replacements, stock counting, correcting a saved bill, printing and small extras. Their code and saved data stay. Set one to `true` to bring it back.
 
 ## Run, test, release
 ```bash
@@ -35,7 +38,7 @@ node --test tests/*.test.mjs
 The live app has its store (`galla-backup`, private, production only). Without a store, `/api/backup` answers 503 and the app hides the feature.
 
 1. For a new project: in Vercel, open the project, then Storage, and create a **private** Blob store connected to it. Redeploy.
-2. On the phone: Settings, Backup, Turn on. Send the recovery link to someone trusted.
+2. On the phone: Items, the settings button beside the search box, Turn on. Send the recovery link to someone trusted.
 
 The phone encrypts each copy before sending it. The key is only on the phone and in the recovery link, so losing both means the online copies cannot be opened. The first phone to turn it on owns the store. To start over with a new key, delete `owner.txt` in the store, then redeploy, because the running app remembers the owner.
 

@@ -45,6 +45,7 @@ export async function find(k) {                             // newest copy from 
 }
 export const useKey = k => { LS.setItem('g2.key', k); };
 
+export const settled = at => { LS.setItem('g2.copied', at); LS.removeItem('g2.dirty'); };   // this phone now matches the copy
 let running = false;
 // Sends a copy when something changed. Quiet on failure: the next bill or the next opening tries again.
 export async function sync(makeText, now = false) {

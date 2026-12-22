@@ -1,5 +1,5 @@
 // Works offline. CHANGE VERSION ON EVERY RELEASE, or phones keep the old files.
-const VERSION = 'galla4-1';
+const VERSION = 'galla4-2';
 const FILES = ['./', 'style.css', 'app.js', 'db.js', 'print.js', 'cloud.js', 'dexie.min.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 const FIRST = /^galla-v/;                                  // the first Galla's caches: take over from it at once
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
