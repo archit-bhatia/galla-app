@@ -1,4 +1,5 @@
-// Automatic private copy. The key stays on the phone and in the recovery link. The server never gets the part that unlocks the data.
+// Automatic private copy. The key is on the phone, in the recovery link,
+// and in one spare file that only someone signed in to the Vercel account can open.
 const LS = localStorage, ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const EVERY = 20 * 60e3, PER_DAY = 40;             // keeps well inside Vercel's free monthly allowance
 
@@ -46,6 +47,9 @@ export async function find(k) {                             // newest copy from 
 export const useKey = k => { LS.setItem('g2.key', k); };
 
 export const settled = at => { LS.setItem('g2.copied', at); LS.removeItem('g2.dirty'); };   // this phone now matches the copy
+// Puts the spare recovery link in the store, once for each key.
+async function keepSpare(k) { if (LS.getItem('g2.spare') !== k.slice(0, 6) && (await call('PUT', '?spare', k, k)).ok) LS.setItem('g2.spare', k.slice(0, 6)); }
+
 let running = false;
 // Sends a copy when something changed. Quiet on failure: the next bill or the next opening tries again.
 export async function sync(makeText, now = false) {
@@ -54,6 +58,7 @@ export async function sync(makeText, now = false) {
   if (now !== true && ((!now && Date.now() - lastCopy() < EVERY) || used >= PER_DAY)) return false;   // true: he asked. 'soon': leaving the app
   running = true;
   try {
+    await keepSpare(k);
     const r = await call('PUT', `?name=${device()}/${String(day % 31).padStart(2, '0')}`, k, await seal(await makeText(), k));
     if (!r.ok) throw new Error('copy ' + r.status);
     LS.setItem('g2.copied', Date.now()); LS.setItem('g2.count', `${day}:${used + 1}`);

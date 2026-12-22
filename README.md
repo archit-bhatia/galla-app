@@ -40,7 +40,11 @@ The live app has its store (`galla-backup`, private, production only). Without a
 1. For a new project: in Vercel, open the project, then Storage, and create a **private** Blob store connected to it. Redeploy.
 2. On the phone: Items, the settings button beside the search box, Turn on. Send the recovery link to someone trusted.
 
-The phone encrypts each copy before sending it. The key is only on the phone and in the recovery link, so losing both means the online copies cannot be opened. The first phone to turn it on owns the store. To start over with a new key, delete `owner.txt` in the store, then redeploy, because the running app remembers the owner.
+The phone encrypts each copy before sending it. The key is on the phone, in the recovery link, and in `recovery-link.txt` in the store. The API writes that file and can never read it out; only someone signed in to the Vercel account can. So whoever controls that account can read the shop's data.
+
+**Phone and link both lost:** in Vercel, open the project, Storage, the Blob store, and open or download `recovery-link.txt`. Open the link inside it on the new phone.
+
+The first phone to turn it on owns the store. To start over with a new key, first save `recovery-link.txt` (the old copies need it), delete `owner.txt`, then redeploy, because the running app remembers the owner.
 
 ## Printing
 Bluetooth Classic through Web Serial (Chrome 138+ on Android), Bluetooth LE through Web Bluetooth, or the RawBT app. None has been tried on a real printer yet.

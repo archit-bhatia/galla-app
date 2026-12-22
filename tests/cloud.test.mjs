@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { hkdfSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { makeApi } from '../lib/backup-api.js';
 const mem = new Map(); globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
@@ -34,5 +35,16 @@ test('bad names, empty and large files are refused', async () => {
   for (const n of ['owner.txt', '../x/01', 'abcdefgh1234/7']) assert.equal((await api.PUT(req('PUT', '?name=' + encodeURIComponent(n), A, 'x'))).status, 400);
   assert.equal((await api.GET(req('GET', '?name=owner.txt', A))).status, 404);
   assert.equal((await api.PUT(req('PUT', N, A, ''))).status, 413); assert.equal((await api.PUT(req('PUT', N, A, new Uint8Array(4_000_001)))).status, 413);
+});
+test('the spare link is kept for the account owner and never handed out', async () => {
+  const s = fake(), api = makeApi(s), k = newKey(), pass = Buffer.from(hkdfSync('sha256', k, 'galla-copy-1', 'door', 32)).toString('hex'), spare = (h, b) => api.PUT(req('PUT', '?spare', h, b));
+  assert.equal((await spare(pass, k)).status, 401);                     // nobody owns the store yet
+  await api.POST(req('POST', '', pass));
+  assert.equal((await spare(B, k)).status, 401); assert.equal((await spare(undefined, k)).status, 401); assert.equal((await spare(pass, newKey())).status, 400);
+  assert.ok(!s.m.has('recovery-link.txt'));
+  const ok = await spare(pass, k); assert.equal(ok.status, 200); assert.ok(!(await ok.text()).includes(k));
+  assert.ok(s.m.get('recovery-link.txt').toString().includes('https://x.test/#key=' + k));
+  for (const h of [undefined, B, pass]) for (const q of ['', '?status', '?spare', '?name=recovery-link.txt', '?name=./recovery-link.txt']) { const text = await (await api.GET(req('GET', q, h))).text(); assert.ok(!text.includes(k) && !text.includes('recovery-link')); }
+  assert.equal((await api.PUT(req('PUT', '?name=recovery-link.txt', pass, 'x'))).status, 400);
 });
 test('says so when no store is connected', async () => assert.equal((await makeApi(fake(false)).GET(req('GET', '?status'))).status, 503));
