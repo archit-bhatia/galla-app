@@ -47,6 +47,25 @@ export function receiptRows(bill, shop) {
   return rows;
 }
 
+// The bill as a WhatsApp message. Stars make text bold there.
+export function billText(bill, shop) {
+  const t = billTotals(bill.lines, bill.discount), d = new Date(bill.ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return [`*${shop.name || 'Bill'}*`, `${shop.title || 'ESTIMATE'} no. ${bill.id}, ${d}`, ...(bill.customer ? [`For ${bill.customer}`] : []), '',
+    ...bill.lines.map(l => `${l.name}\n${num(l.qty)} x ₹${num(l.price)} = ₹${num(lineTotal(l))}`), '',
+    ...(t.discount ? [`Subtotal ₹${num(t.subtotal)}`, `Discount ₹${num(t.discount)}`] : []), `*Total ₹${num(t.total)}*`,
+    ...(shop.phone || shop.footer ? [''] : []), ...(shop.phone ? [`Phone ${shop.phone}`] : []), ...(shop.footer ? [shop.footer] : [])].join('\n');
+}
+// Indian mobile numbers as people type them. '' means none given, null means it is not a full number.
+export function mobile(s) {
+  let d = String(s || '').replace(/\D/g, ''); if (!d) return '';
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2); else if (d.length === 11 && d[0] === '0') d = d.slice(1);
+  return /^[6-9]\d{9}$/.test(d) ? '91' + d : null;
+}
+export function whatsappUrl(text, phone, android) {
+  const q = `${phone ? `phone=${phone}&` : ''}text=${encodeURIComponent(text)}`, web = `https://api.whatsapp.com/send?${q}`;
+  return android ? `intent://send?${q}#Intent;scheme=whatsapp;S.browser_fallback_url=${encodeURIComponent(web)};end;` : web;
+}
+
 function wrap(text, width) {
   const out = [];
   let line = '';
@@ -110,7 +129,7 @@ export function bitmapToEscPos(rgba, width, height) {
 }
 
 /* ---------- drawing (browser only) ---------- */
-export function drawReceipt(rows, width = 384, pad = 0) {
+export function drawReceipt(rows, width = 384, pad = 0, scale = 1) {
   const W = width + pad * 2;
   const font = r => `${r.bold ? '700 ' : '500 '}${r.big ? 38 : 24}px "Noto Sans", Roboto, system-ui, sans-serif`;
   const lay = document.createElement('canvas').getContext('2d');
@@ -133,9 +152,9 @@ export function drawReceipt(rows, width = 384, pad = 0) {
       y += lh;
     });
   }
-  const c = document.createElement('canvas'); c.width = W; c.height = Math.ceil(y + pad);
+  const c = document.createElement('canvas'); c.width = W * scale; c.height = Math.ceil(y + pad) * scale;
   const g = c.getContext('2d', { willReadFrequently: true });
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; g.textBaseline = 'middle';
+  g.scale(scale, scale); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; g.textBaseline = 'middle';
   for (const o of ops) {
     if (o.rule) { for (let x = pad; x < W - pad; x += 12) g.fillRect(x, o.rule, 7, 2); continue; }
     g.font = o.font; g.textAlign = o.align; g.fillText(o.t, o.x, o.y + o.lh / 2, width);

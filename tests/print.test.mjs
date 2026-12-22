@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { billTotals, receiptRows, toEscPos, needsPicture, bitmapToEscPos, rawbtUrl } from '../print.js';
+import { billTotals, receiptRows, toEscPos, needsPicture, bitmapToEscPos, rawbtUrl, billText, whatsappUrl, mobile } from '../print.js';
 
 const shop = { name: 'Test Store', phone: '9800000000', title: 'ESTIMATE', footer: 'Thank you' };
 const bill = { id: 7, ts: Date.UTC(2026, 0, 5, 6, 0), discount: 50, lines: [
@@ -46,4 +46,14 @@ test('bitmap header and size', () => {
 test('RawBT link round-trips', () => {
   const m = rawbtUrl(new Uint8Array([27, 64, 255])).match(/^intent:base64,(.+)#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;end;$/);
   assert.deepEqual([...Buffer.from(m[1], 'base64')], [27, 64, 255]);
+});
+test('WhatsApp message and link', () => {
+  const b = { ...bill, customer: 'Ramesh & Sons' }, t = billText(b, shop);
+  for (const s of ['*Test Store*', 'ESTIMATE no. 7', 'For Ramesh & Sons', '2 x ₹1,250 = ₹2,500', 'Discount ₹50', '*Total ₹2,748.5*']) assert.ok(t.includes(s), s);
+  assert.equal(new URL(whatsappUrl(t, '919812345678', false)).searchParams.get('text'), t);
+  const i = whatsappUrl(t, '', true); assert.ok(i.startsWith('intent://send?text=') && i.endsWith(';end;') && !i.slice(0, i.indexOf('#Intent')).includes('&'));
+});
+test('mobile numbers as people type them', () => {
+  for (const s of ['98123 45678', '+91 98123-45678', '09812345678', '919812345678']) assert.equal(mobile(s), '919812345678');
+  assert.equal(mobile(''), ''); for (const s of ['12345', '1234567890', '98123456789']) assert.equal(mobile(s), null);
 });

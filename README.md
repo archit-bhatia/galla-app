@@ -1,67 +1,43 @@
-# Galla — Shop Billing & Inventory
+# Galla
 
-An offline-first Progressive Web App for small shops: track stock, create rough
-bills, and print them on a cheap 58mm Bluetooth thermal printer. All data stays
-on the device. No backend, no accounts, no recurring cost.
+A small-shop app for one Android phone: bills, old bills, replacements and prices. Bills go out on WhatsApp as a picture or a message. Works offline.
 
-## Features
-
-- **Bill** — search/tap products to build a bill; unknown items can be registered
-  mid-bill (name + price, done in one screen)
-- **Stock** — product list with prices and live stock; log Inward (+),
-  Outward (−), Replacement (−) movements with notes
-- **History** — bills grouped by day with daily totals; tap any bill to view,
-  reprint, or **void** it (stock restored, excluded from totals)
-- **Printing** — real ESC/POS bytes over Web Bluetooth (Chrome on Android/desktop);
-  auto-reconnect, one automatic retry, on-screen preview of exactly what prints
-- **Backup** — one-tap JSON export; import can Replace everything or Merge
-  alongside current data (IDs remapped, no collisions)
-- **PIN lock** — optional client-side deterrent lock
-- **Offline** — service worker caches the app shell; works with no internet
-
-## Run locally
-
-```bash
-python3 -m http.server 8080
-# open http://localhost:8080 in Chrome
-```
-
-Localhost is a secure context, so Web Bluetooth printing works from desktop
-Chrome too.
-
-## Deploy
-
-See [DEPLOYMENT.md](DEPLOYMENT.md). Short version: `vercel --prod`, then bump
-the `VERSION` string in `sw.js` on every future deploy.
-
-## Project structure
-
-| File | Purpose |
+| File | What it does |
 |---|---|
-| `index.html` | The entire app: UI, logic, database, print module |
-| `sw.js` | Service worker (offline-first, network-first for pages) |
-| `manifest.json` | PWA manifest (installable, standalone) |
-| `dexie.min.js` | Dexie 4, vendored — IndexedDB wrapper, self-hosted |
-| `icons/` | App icons (192/512 PNG) |
-| `PRODUCT.md` | Product context: users, scope, non-goals, roadmap |
-| `ARCHITECTURE.md` | Technical context: data model, printing, known limitations |
-| `DEPLOYMENT.md` | Deploy runbook + service worker update rules |
+| `app.js` | Screens and taps. The words used for replacements are in `W` at the top |
+| `db.js` | Items, bills, replacements, stock log, copies, import from the first Galla |
+| `print.js` | Bill picture and message, printer bytes, printer connections |
+| `cloud.js` | Locks a copy on the phone and sends it to the online store |
+| `api/backup.js`, `lib/backup-api.js` | The online store's only door |
+| `sw.js` | Offline use and updates |
 
-## Requirements & support matrix
+## Run, test, release
+```bash
+npm install
+python3 -m http.server 8080
+node --test tests/*.test.mjs
+```
+- **Change `VERSION` in `sw.js` on every release.** Phones notice an update only when that file changes. An open app then switches by itself, and an unfinished bill is kept.
+- `main` is live. Vercel deploys every push to it.
+- Data belongs to the web address it was entered on, so do not enter real data on a preview address.
 
-| Platform | App | Bluetooth printing |
-|---|---|---|
-| Android (Chrome) | ✅ Installable PWA | ✅ Yes |
-| Windows / Mac / Linux (Chrome/Edge) | ✅ Works | ✅ Yes, if Bluetooth present |
-| iPhone / iPad | ✅ App works | ❌ Not possible (iOS blocks raw Bluetooth) |
+## Keeping old data working
+- Never edit a Dexie `version(n)` in `db.js` that has shipped. Add the next number, with an upgrade if old rows need changing.
+- Never rename the `galla2` database, and never write to `galla` (the first app's data).
+- `readBackup` must keep reading every older copy. Raise the copy's number only when an older app could not read it safely.
 
-Printer requirement: a **BLE (Bluetooth 4.0+)** ESC/POS printer. Classic-Bluetooth-only
-printers cannot be reached from any browser.
+## Rules the code keeps
+- A bill never depends on stock. Counting is off until switched on, and an uncounted item's stock is `null`.
+- Stock changes only inside a transaction that also writes a log entry.
+- A bill is saved before it is shared or printed. A failed print is never resent on its own.
 
-## Documentation map
+## The online copy
+Off until a store exists; until then `/api/backup` answers 503 and the app hides the feature.
 
-New here? Read in this order:
+1. In Vercel, open the project, then Storage, and create a **private** Blob store connected to it. Redeploy.
+2. On the phone: More, Keep it safe, Turn on. Send the recovery link to someone trusted.
 
-1. [PRODUCT.md](PRODUCT.md) — what this is and who it's for
-2. [ARCHITECTURE.md](ARCHITECTURE.md) — how it works inside
-3. [DEPLOYMENT.md](DEPLOYMENT.md) — how to ship updates safely
+The phone encrypts each copy before sending it. The key is only on the phone and in the recovery link, so losing both means the online copies cannot be opened. The first phone to turn it on owns the store. To start over with a new key, delete `owner.txt` in the store.
+
+## Printing
+Bluetooth Classic through Web Serial (Chrome 138+ on Android), Bluetooth LE through Web Bluetooth, or the RawBT app. None has been tried on a real printer yet.

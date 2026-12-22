@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeApi } from '../lib/backup-api.js';
+const mem = new Map(); globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+const { newKey, cleanKey, seal, unseal } = await import('../cloud.js');
+
+const fake = (ready = true) => { const m = new Map(); return { m, ready: () => ready, read: async n => m.get(n) ?? null, write: async (n, d) => m.set(n, d), create: async (n, t) => !m.has(n) && !!m.set(n, Buffer.from(t)), list: async () => [...m].map(([name, d]) => ({ name, at: 1, size: d.length })) }; };
+const req = (m, q = '', key, body) => new Request('https://x.test/api/backup' + q, { method: m, body, headers: key ? { 'x-galla-key': key } : {} });
+const A = 'a'.repeat(64), B = 'b'.repeat(64), N = '?name=abcdefgh1234/07';
+
+test('a copy opens only with its own key, and hides its contents', async () => {
+  const k = newKey(), s = await seal('{"shop":"Test Store"}', k);
+  assert.equal(await unseal(s, k), '{"shop":"Test Store"}');
+  assert.ok(!Buffer.from(s).includes('Test Store'));
+  await assert.rejects(unseal(s, newKey()));
+  s[20] ^= 1; await assert.rejects(unseal(s, k));
+});
+test('keys are long and survive retyping', () => { const k = newKey(); assert.equal(k.length, 32); assert.equal(cleanKey(k.toLowerCase().replace(/(.{4})/g, '$1-')), k); assert.equal(cleanKey('short'), null); });
+test('strangers can do nothing once a phone owns the store', async () => {
+  const s = fake(), api = makeApi(s);
+  assert.equal((await api.PUT(req('PUT', N, A, 'x'))).status, 401);
+  assert.equal((await api.POST(req('POST', '', A))).status, 200);
+  assert.equal((await api.PUT(req('PUT', N, A, 'data'))).status, 200);
+  for (const k of [undefined, B]) {
+    assert.equal((await api.GET(req('GET', '', k))).status, 401); assert.equal((await api.GET(req('GET', N, k))).status, 401); assert.equal((await api.PUT(req('PUT', N, k, 'bad'))).status, 401);
+  }
+  assert.equal((await api.POST(req('POST', '', B))).status, 409);
+  assert.equal(await (await api.GET(req('GET', N, A))).text(), 'data');
+  assert.deepEqual((await (await api.GET(req('GET', '', A))).json()).map(b => b.name), ['abcdefgh1234/07']);
+  assert.ok(!s.m.get('owner.txt').toString().includes(A));
+});
+test('bad names, empty and large files are refused', async () => {
+  const api = makeApi(fake()); await api.POST(req('POST', '', A));
+  for (const n of ['owner.txt', '../x/01', 'abcdefgh1234/7']) assert.equal((await api.PUT(req('PUT', '?name=' + encodeURIComponent(n), A, 'x'))).status, 400);
+  assert.equal((await api.GET(req('GET', '?name=owner.txt', A))).status, 404);
+  assert.equal((await api.PUT(req('PUT', N, A, ''))).status, 413); assert.equal((await api.PUT(req('PUT', N, A, new Uint8Array(4_000_001)))).status, 413);
+});
+test('says so when no store is connected', async () => assert.equal((await makeApi(fake(false)).GET(req('GET', '?status'))).status, 503));
