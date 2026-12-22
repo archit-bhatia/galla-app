@@ -33,14 +33,14 @@ const device = () => { let d = LS.getItem('g2.device'); if (!d) LS.setItem('g2.d
 export async function status() { try { const r = await call('GET', '?status'); return r.ok ? (await r.json()).claimed ? 'taken' : 'free' : 'off'; } catch { return 'offline'; } }
 export async function turnOn() {
   const k = newKey(), r = await call('POST', '', k);
-  if (r.status === 409) throw new Error('The online copy already belongs to a phone. Open the recovery link from that phone.');
-  if (!r.ok) throw new Error('Could not reach the online copy. Try again later.');
+  if (r.status === 409) throw new Error('The online backup already belongs to a phone. Open the recovery link from that phone.');
+  if (!r.ok) throw new Error('Could not reach the online backup. Try again later.');
   LS.setItem('g2.key', k); changed();
 }
 export async function find(k) {                             // newest copy from any phone that used this key
-  const r = await call('GET', '', k); if (r.status === 401) throw new Error('This recovery link does not match.'); if (!r.ok) throw new Error('Could not reach the online copy. Check the internet.');
+  const r = await call('GET', '', k); if (r.status === 401) throw new Error('This recovery link does not match.'); if (!r.ok) throw new Error('Could not reach the online backup. Check the internet.');
   const [best] = (await r.json()).sort((a, b) => b.at - a.at); if (!best) return null;
-  const f = await call('GET', '?name=' + encodeURIComponent(best.name), k); if (!f.ok) throw new Error('Could not download the copy.');
+  const f = await call('GET', '?name=' + encodeURIComponent(best.name), k); if (!f.ok) throw new Error('Could not download the backup.');
   return { at: best.at, data: JSON.parse(await unseal(await f.arrayBuffer(), k)) };
 }
 export const useKey = k => { LS.setItem('g2.key', k); };

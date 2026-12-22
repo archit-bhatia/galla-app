@@ -146,7 +146,7 @@ export async function makeBackup() {
 // Accepts this version's backups and the first Galla's (v2) backups.
 export function readBackup(d) {
   if (!d || typeof d !== 'object') return null;
-  if (d.v > 4) throw new Error('This copy is from a newer Galla. Update this phone first.');
+  if (d.v > 4) throw new Error('This backup is from a newer Galla. Update this phone first.');
   if (d.v >= 3 && Array.isArray(d.items) && Array.isArray(d.bills)) return { ...d, log: d.log || [], repairs: d.repairs || [] };
   if (!Array.isArray(d.products) || !Array.isArray(d.bills)) return null;
   const counted = new Set((d.movements || []).filter(m => m.type === 'in').map(m => m.productId));

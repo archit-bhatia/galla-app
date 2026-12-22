@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#7a1626">
+<meta name="theme-color" content="#0b5d4b">
 <meta name="description" content="Make a bill, send it on WhatsApp.">
 <title>Galla</title>
 <link rel="manifest" href="manifest.json">
@@ -11,10 +11,16 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header id="top"></header>
 <div id="notice" hidden></div>
 <main id="view"></main>
-<div id="bar" hidden></div>
+<div id="cartbar" hidden></div>
+<nav id="nav">
+  <button data-go="bill"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>New bill</button>
+  <button data-go="old"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Old bills</button>
+  <button data-go="fix"><svg viewBox="0 0 24 24"><path d="M4 9h13l-4-4M20 15H7l4 4"/></svg><span id="fixTab"></span></button>
+  <button data-go="items"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg>Items</button>
+  <button data-go="shop"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+</nav>
 <dialog id="sheet"></dialog>
 <dialog id="ask"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
