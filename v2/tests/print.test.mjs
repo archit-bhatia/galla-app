@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { billTotals, receiptRows, toEscPos, needsPicture, bitmapToEscPos, rawbtUrl } from '../print.js';
+
+const shop = { name: 'Test Store', phone: '9800000000', title: 'ESTIMATE', footer: 'Thank you' };
+const bill = { id: 7, ts: Date.UTC(2026, 0, 5, 6, 0), discount: 50, lines: [
+  { name: 'Steel dinner set', price: 1250, qty: 2 }, { name: 'A very long item name that cannot fit on one paper line', price: 99.5, qty: 3 }] };
+const text = b => { // strip commands, keep printable lines
+  const out = []; let s = '';
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] === 0x1b) { i += b[i + 1] === 0x40 ? 1 : 2; continue; }
+    if (b[i] === 0x1d) { i += 2; continue; }
+    if (b[i] === 0x0a) { out.push(s); s = ''; } else s += String.fromCharCode(b[i]);
+  }
+  return out;
+};
+
+test('totals round money and cap the discount', () => {
+  assert.deepEqual(billTotals([{ price: 0.1, qty: 3 }]), { subtotal: 0.3, discount: 0, total: 0.3, qty: 3 });
+  assert.equal(billTotals([{ price: 100, qty: 1 }], 500).total, 0);
+  assert.equal(billTotals([{ price: 100, qty: 1 }], -5).total, 100);
+});
+test('no printed line is wider than the paper', () => {
+  for (const cols of [32, 48]) for (const l of text(toEscPos(receiptRows(bill, shop), cols))) assert.ok(l.length <= cols, l);
+});
+test('receipt carries the amounts', () => {
+  const t = text(toEscPos(receiptRows(bill, shop))).join('\n');
+  for (const s of ['ESTIMATE', 'No. 7', '2 x 1,250', '2,500', '3 x 99.5', '298.5', '-50', 'Rs.2,748.5']) assert.ok(t.includes(s), s);
+  assert.ok(!t.includes('?'));
+});
+test('a large total still fits', () => {
+  const big = { ...bill, discount: 0, lines: [{ name: 'X', price: 9999999, qty: 9 }] };
+  for (const l of text(toEscPos(receiptRows(big, shop)))) assert.ok(l.length <= 32, l);
+});
+test('Hindi goes out as a picture, English as text', () => {
+  assert.equal(needsPicture(receiptRows(bill, shop)), false);
+  assert.equal(needsPicture(receiptRows(bill, { ...shop, name: 'शर्मा स्टोर' })), true);
+  assert.equal(needsPicture(receiptRows(bill, { ...shop, footer: '₹ “ok” – thanks' })), false);
+});
+test('bitmap header and size', () => {
+  const w = 16, h = 70, px = new Uint8Array(w * h * 4).fill(255); px[0] = px[1] = px[2] = 0;
+  const b = bitmapToEscPos(px, w, h);
+  assert.deepEqual([...b.slice(5, 14)], [0x1d, 0x76, 0x30, 0, 2, 0, 64, 0, 0x80]);
+  assert.equal(b.length, 5 + 2 * 8 + w / 8 * h + 3);
+});
+test('RawBT link round-trips', () => {
+  const m = rawbtUrl(new Uint8Array([27, 64, 255])).match(/^intent:base64,(.+)#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;end;$/);
+  assert.deepEqual([...Buffer.from(m[1], 'base64')], [27, 64, 255]);
+});
