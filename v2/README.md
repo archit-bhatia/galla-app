@@ -11,6 +11,7 @@ It lives beside the first version (the repository root), which is unchanged.
 | `sw.js` | Offline use |
 
 ## Rules the code keeps
+- Stock counting is off until switched on in Settings. Until an item is counted its stock is `null`, and bills leave it alone.
 - Stock only changes inside a transaction that also writes a log entry.
 - A bill is saved before it is printed. A failed print is never resent on its own, because that could print it twice.
 - Plain English bills print as text. Any other script prints as a picture, so the printer needs no special fonts.

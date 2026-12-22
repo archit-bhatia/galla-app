@@ -48,7 +48,10 @@ async function once(fn) {
 const lineOf = id => D.draft.lines.find(l => l.itemId === id);
 const totals = () => P.billTotals(D.draft.lines, D.draft.discount);
 const find = q => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return items.filter(i => w.every(x => i.name.toLowerCase().includes(x))); };
-const stockText = i => `<span class="${i.stock <= i.low ? 'low' : 'mut'}">${n(i.stock)} left</span>`;
+// Stock only shows when it is switched on and the item was counted. Below zero means the count is wrong, so say that.
+const isLow = i => D.shop.stock && i.stock != null && i.stock <= i.low;
+const count = i => i.stock == null ? 'Not counted' : i.stock < 0 ? 'Count again' : n(i.stock);
+const stockText = i => !D.shop.stock || i.stock == null ? '' : `<span class="${isLow(i) ? 'low' : 'mut'}">${i.stock < 0 ? 'Count again' : n(i.stock) + ' left'}</span>`;
 
 function billRow(i) {
   const l = lineOf(i.id);
@@ -130,11 +133,11 @@ function showBill(bill, status = '', bad = false) {
   const fresh = !!status;
   openSheet(`Bill ${bill.id} · ${rs(bill.total)}`, `<div id="st"></div><div id="paper"></div>
     <div class="acts two"><button class="btn ${fresh ? '' : 'pri'}" data-do="print">Print</button><button class="btn" data-do="share">Share</button></div>
-    ${bill.cancelled ? '<p class="mut">This bill is cancelled. Its stock went back and it is not counted in totals.</p>' : `<div class="acts two"><button class="btn" data-do="fix">Correct it</button><button class="btn bad" data-do="cancel">Cancel bill</button></div>`}`,
+    ${bill.cancelled ? '<p class="mut">This bill is cancelled and not counted in totals.</p>' : `<div class="acts two"><button class="btn" data-do="fix">Correct it</button><button class="btn bad" data-do="cancel">Cancel bill</button></div>`}`,
   {
     print: () => once(() => print(bill)), share: () => share(bill),
     cancel: () => once(async () => {
-      if (!await ask(`Cancel bill ${bill.id} for ${rs(bill.total)}?\n\nThe stock goes back and the bill leaves your totals.`, 'Yes, cancel bill', 'Keep it', true)) return;
+      if (!await ask(`Cancel bill ${bill.id} for ${rs(bill.total)}?\n\n${D.shop.stock ? 'The stock goes back and the bill leaves your totals.' : 'It will not count in your totals.'}`, 'Yes, cancel bill', 'Keep it', true)) return;
       await D.cancelBill(bill.id); await reload(); closeSheet(); toast(`Bill ${bill.id} cancelled`);
     }),
     fix: () => once(async () => {
@@ -177,26 +180,27 @@ async function giveFile(file) {
 /* ================= stock ================= */
 let onlyLow = false;
 function stockList() {
-  const l = find(query).filter(i => !onlyLow || i.stock <= i.low);
-  return l.length ? `<div class="list">${l.map(i => `<button class="item" data-do="item" data-id="${i.id}"><span class="grow"><b>${esc(i.name)}</b><small>${rs(i.price)}${i.faulty ? ` · ${n(i.faulty)} faulty kept` : ''}</small></span><span class="price num ${i.stock <= i.low ? 'low' : ''}">${n(i.stock)}</span></button>`).join('')}</div>`
-    : `<div class="empty">${items.length ? 'Nothing here.' : 'No items yet. Add what you sell and how many you have.'}</div>`;
+  const l = find(query).filter(i => !onlyLow || isLow(i));
+  return l.length ? `<div class="list">${l.map(i => `<button class="item" data-do="item" data-id="${i.id}">${D.shop.stock ? `<span class="grow"><b>${esc(i.name)}</b><small>${rs(i.price)}${i.faulty ? ` · ${n(i.faulty)} faulty kept` : ''}</small></span><span class="num ${i.stock >= 0 && i.stock != null ? 'price' : 'mut'} ${isLow(i) ? 'low' : ''}">${count(i)}</span>` : `<b class="grow">${esc(i.name)}</b><span class="price num">${rs(i.price)}</span>`}</button>`).join('')}</div>`
+    : `<div class="empty">${items.length ? 'Nothing here.' : 'No items yet. Add what you sell.'}</div>`;
 }
 function drawStock() {
-  const low = items.filter(i => i.stock <= i.low).length;
+  const low = items.filter(isLow).length;
   $('#view').innerHTML = `<div class="search"><input id="q" type="search" placeholder="Search item" autocomplete="off" value="${esc(query)}" aria-label="Search item"></div>
-  <div class="acts two" style="margin:0 0 12px"><button class="btn pri" data-do="newItem">+ New item</button><button class="btn" data-do="low" aria-pressed="${onlyLow}">${onlyLow ? 'Show all' : `Running low (${low})`}</button></div><div id="hits">${stockList()}</div>`;
+  <div class="acts two" style="margin:0 0 12px"><button class="btn pri" data-do="newItem">+ New item</button>${D.shop.stock ? `<button class="btn" data-do="low" aria-pressed="${onlyLow}">${onlyLow ? 'Show all' : `Running low (${low})`}</button>` : '<button class="btn" data-do="many">Paste a list</button>'}</div><div id="hits">${stockList()}</div>`;
   $('#q').oninput = e => { query = e.target.value.trim(); $('#hits').innerHTML = stockList(); };
 }
 const LOG = { open: 'Opening stock', sale: 'Sold', cancel: 'Bill cancelled', price: 'Price changed', ...Object.fromEntries(Object.entries(D.MOVES).map(([k, m]) => [k, m.label])) };
 
 async function openItem(id) {
   const i = await D.db.items.get(id); if (!i) return;
+  if (!D.shop.stock) return openEdit(i);
   const log = (await D.db.log.where('itemId').equals(id).sortBy('ts')).reverse().slice(0, 40);
-  openSheet(esc(i.name), `<div class="card row"><div class="grow"><small>In stock</small><div class="big num ${i.stock <= i.low ? 'low' : ''}">${n(i.stock)}</div></div><div><small>Price</small><div class="price">${rs(i.price)}</div>${i.cost ? `<small>Bought at ${rs(i.cost)}</small>` : ''}</div></div>
-    <div class="acts two"><button class="btn pri" data-do="mv" data-t="in">+ Stock in</button><button class="btn" data-do="mv" data-t="out">− Stock out</button></div>
+  openSheet(esc(i.name), `<div class="card row"><div class="grow"><small>In stock</small><div class="big num ${isLow(i) ? 'low' : ''}">${count(i)}</div></div><div><small>Price</small><div class="price">${rs(i.price)}</div>${i.cost ? `<small>Bought at ${rs(i.cost)}</small>` : ''}</div></div>
+    ${i.stock == null ? '<div class="acts"><button class="btn pri" data-do="mv" data-t="count">Count this item</button><button class="btn" data-do="edit">Change price or name</button></div>' : `<div class="acts two"><button class="btn pri" data-do="mv" data-t="in">+ Stock in</button><button class="btn" data-do="mv" data-t="out">− Stock out</button></div>
     <h2>Replacements</h2><p class="mut">${i.faulty ? `<b>${n(i.faulty)}</b> faulty kept, waiting for the supplier.` : 'No faulty pieces waiting.'}</p>
     <div class="acts two"><button class="btn" data-do="mv" data-t="gave">Gave to customer</button><button class="btn" data-do="mv" data-t="got" ${i.faulty ? '' : 'disabled'}>Got from supplier</button></div>
-    <div class="acts two"><button class="btn" data-do="edit">Change price or name</button><button class="btn" data-do="mv" data-t="count">Correct the count</button></div>
+    <div class="acts two"><button class="btn" data-do="edit">Change price or name</button><button class="btn" data-do="mv" data-t="count">Correct the count</button></div>`}
     <h2>What happened</h2><div class="list">${log.map(m => `<div class="item"><span class="grow"><b>${LOG[m.type] || 'Stock changed'}${m.billId ? ` · bill ${m.billId}` : ''}</b><small>${dayName(m.ts)}, ${clock(m.ts)}${m.note ? ' · ' + esc(m.note) : ''}</small></span>${m.d ? `<span class="price num ${m.d < 0 ? 'low' : ''}">${m.d > 0 ? '+' : '−'}${n(Math.abs(m.d))}</span>` : ''}</div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>`,
   { mv: (_, b) => openMove(i, b.dataset.t), edit: () => openEdit(i) });
 }
@@ -206,7 +210,7 @@ const MOVE_TEXT = {
   got: ['Supplier replaced', 'How many good pieces came back?'], count: ['Correct the count', 'How many are really on the shelf now?'],
 };
 function openMove(i, t) {
-  openSheet(MOVE_TEXT[t][0], `<b>${esc(i.name)}</b><p class="mut">${MOVE_TEXT[t][1]}<br>In stock now: ${n(i.stock)}</p><input id="mQty" inputmode="decimal" autocomplete="off" aria-label="Quantity" style="font-size:28px;font-weight:700"><label>Note<input id="mNote" placeholder="Optional, such as supplier name"></label>`,
+  openSheet(MOVE_TEXT[t][0], `<b>${esc(i.name)}</b><p class="mut">${MOVE_TEXT[t][1]}${i.stock == null ? '' : `<br>In stock now: ${count(i)}`}</p><input id="mQty" inputmode="decimal" autocomplete="off" aria-label="Quantity" style="font-size:28px;font-weight:700"><label>Note<input id="mNote" placeholder="Optional, such as supplier name"></label>`,
     { ok: () => once(async () => {
       const q = amount(val('mQty'));
       if (!(t === 'count' ? q >= 0 : q > 0)) return toast('Enter a number');
@@ -218,15 +222,15 @@ function openMove(i, t) {
 function openEdit(i, name = '', addAfter = false) {
   openSheet(i ? 'Change item' : 'New item', `<label>Name<input id="iName" autocomplete="off" value="${esc(i?.name ?? name)}"></label>
     <div class="two"><label>Selling price ₹<input id="iPrice" inputmode="decimal" value="${i?.price ?? ''}"></label><label>Bought at ₹<input id="iCost" inputmode="decimal" value="${i?.cost || ''}" placeholder="Optional"></label></div>
-    <div class="two">${i ? '' : '<label>How many now<input id="iStock" inputmode="decimal" placeholder="0"></label>'}<label>Warn when left<input id="iLow" inputmode="decimal" value="${i?.low ?? 5}"></label></div>
+    ${D.shop.stock ? `<div class="two">${i ? '' : '<label>How many now<input id="iStock" inputmode="decimal" placeholder="Not counted"></label>'}<label>Warn when left<input id="iLow" inputmode="decimal" value="${i?.low ?? 5}"></label></div>` : ''}
     ${i ? '<div class="acts"><button class="btn bad" data-do="del">Remove item</button></div>' : ''}`,
   {
     ok: () => once(async () => {
-      const f = { name: val('iName'), price: amount(val('iPrice')), cost: amount(val('iCost')) || 0, low: amount(val('iLow')) || 0 };
+      const f = { name: val('iName'), price: amount(val('iPrice')), cost: amount(val('iCost')) || 0, low: D.shop.stock ? amount(val('iLow')) || 0 : i?.low ?? 5 };
       if (!f.name) return toast('Enter the name'); if (!(f.price >= 0)) return toast('Enter the selling price');
       if (items.some(x => x.id !== i?.id && x.name.toLowerCase() === f.name.toLowerCase())) return toast('This item is already in the list');
-      if (i) { await D.editItem(i.id, f); await reload(); return openItem(i.id); }
-      const id = await D.addItem({ ...f, stock: amount(val('iStock')) || 0 }); query = ''; await reload(); closeSheet();
+      if (i) { await D.editItem(i.id, f); await reload(); return D.shop.stock ? openItem(i.id) : closeSheet(); }
+      const id = await D.addItem({ ...f, stock: D.shop.stock && val('iStock') ? amount(val('iStock')) || 0 : null }); query = ''; await reload(); closeSheet();
       if (addAfter) addToBill(id); toast('Item added');
     }),
     del: () => once(async () => { if (await ask(`Remove ${i.name}? Old bills stay as they are.`, 'Yes, remove', 'Keep it', true)) { await D.hideItem(i.id); await reload(); closeSheet(); } }),
@@ -234,7 +238,7 @@ function openEdit(i, name = '', addAfter = false) {
   $(name ? '#iPrice' : '#iName').focus();
 }
 function openMany() {
-  openSheet('Paste a list', `<p>One item on each line: name, price, how many.</p><textarea id="mText" rows="9" placeholder="Steel dinner set, 1250, 10&#10;Glass set of 6, 350, 24"></textarea><p class="mut">Rows copied from a spreadsheet also work. Items already in the list are skipped.</p>`,
+  openSheet('Paste a list', `<p>One item on each line: name, price${D.shop.stock ? ', how many' : ''}.</p><textarea id="mText" rows="9" placeholder="${D.shop.stock ? 'Steel dinner set, 1250, 10&#10;Glass set of 6, 350, 24' : 'Steel dinner set, 1250&#10;Glass set of 6, 350'}"></textarea><p class="mut">Rows copied from a spreadsheet also work. Items already in the list are skipped.</p>`,
     { ok: () => once(async () => {
       const { good, bad } = D.parseList($('#mText').value); if (!good.length) return toast('No items found. Check the example.');
       const have = new Set(items.map(i => i.name.toLowerCase())), add = good.filter(g => !have.has(g.name.toLowerCase()) && have.add(g.name.toLowerCase()));
@@ -269,7 +273,9 @@ function drawMore() {
     <div id="st" style="margin-top:12px"></div><div class="acts two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="pick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Change printer</button></div>` : ''}</div>
   <h2>Backup</h2><div class="card"><p style="margin-top:0">Everything is kept on this phone only. Send a backup to Google Drive or WhatsApp every week, so a lost phone does not lose the shop.</p><p class="mut">Last backup: ${last ? `${dayName(last)}, ${clock(last)}` : 'never'}</p>
     <div class="acts two"><button class="btn pri" data-do="backup">Send backup</button><button class="btn" data-do="restore">Restore</button></div></div>
-  <h2>Items</h2><button class="btn" data-do="many">Paste a whole list</button><p class="mut" style="text-align:center;margin-top:24px">Galla 2.0</p>`;
+  <h2>Stock</h2><div class="card"><label style="margin:0">Keep count of stock<select id="sStock"><option value="">No, only bills and prices</option><option value="1" ${s.stock ? 'selected' : ''}>Yes, count stock</option></select></label><p class="mut">Bills work the same either way. You can count items one by one, whenever you have time.</p></div>
+  <h2>Items</h2><button class="btn" data-do="many">Paste a whole list</button><p class="mut" style="text-align:center;margin-top:24px">Galla 2.1</p>`;
+  $('#sStock').onchange = e => { D.saveShop({ stock: !!e.target.value }); onlyLow = false; tabName(); };
   $('#pKind').onchange = async e => { await P.forgetPrinter(); D.saveShop({ printer: e.target.value }); drawMore(); };
   if (s.printer) { $('#pPaper').onchange = e => D.saveShop({ paper: +e.target.value }); $('#pAuto').onchange = e => D.saveShop({ autoPrint: !!e.target.value }); }
 }
@@ -310,7 +316,8 @@ sheet.addEventListener('close', () => { if (sheet.open) return; // reopened stra
 
 function draw() { ({ bill: drawBill, stock: drawStock, bills: drawBills, more: drawMore })[tab](); drawCartbar(); }
 function go(t) { closeSheet(); if (t !== tab) query = ''; tab = t; document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.toggleAttribute('aria-current', b.dataset.tab === t); }); draw(); scrollTo(0, 0); }
-async function reload() { items = await D.allItems(); draw(); }
+const tabName = () => { $('[data-tab=stock] span').textContent = D.shop.stock ? 'Stock' : 'Items'; };
+async function reload() { items = await D.allItems(); tabName(); draw(); }
 
 let waiting = null;
 async function notice() {
