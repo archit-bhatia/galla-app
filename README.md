@@ -32,12 +32,12 @@ node --test tests/*.test.mjs
 - A bill is saved before it is shared or printed. A failed print is never resent on its own.
 
 ## The online copy
-Off until a store exists; until then `/api/backup` answers 503 and the app hides the feature.
+The live app has its store (`galla-backup`, private, production only). Without a store, `/api/backup` answers 503 and the app hides the feature.
 
-1. In Vercel, open the project, then Storage, and create a **private** Blob store connected to it. Redeploy.
+1. For a new project: in Vercel, open the project, then Storage, and create a **private** Blob store connected to it. Redeploy.
 2. On the phone: More, Keep it safe, Turn on. Send the recovery link to someone trusted.
 
-The phone encrypts each copy before sending it. The key is only on the phone and in the recovery link, so losing both means the online copies cannot be opened. The first phone to turn it on owns the store. To start over with a new key, delete `owner.txt` in the store.
+The phone encrypts each copy before sending it. The key is only on the phone and in the recovery link, so losing both means the online copies cannot be opened. The first phone to turn it on owns the store. To start over with a new key, delete `owner.txt` in the store, then redeploy, because the running app remembers the owner.
 
 ## Printing
 Bluetooth Classic through Web Serial (Chrome 138+ on Android), Bluetooth LE through Web Bluetooth, or the RawBT app. None has been tried on a real printer yet.
