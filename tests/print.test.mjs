@@ -25,8 +25,14 @@ test('no printed line is wider than the paper', () => {
 });
 test('receipt carries the amounts', () => {
   const t = text(toEscPos(receiptRows(bill, shop))).join('\n');
-  for (const s of ['ESTIMATE', 'No. 7', '2 x 1,250', '2,500', '3 x 99.5', '298.5', '-50', 'Rs.2,748.5']) assert.ok(t.includes(s), s);
+  for (const s of ['ESTIMATE', '2 x 1,250', '2,500', '3 x 99.5', '298.5', '-50', 'Rs.2,748.5']) assert.ok(t.includes(s), s);
   assert.ok(!t.includes('?'));
+});
+test('customers never see a bill number, and no shop name is made up', () => {
+  const b = { ...bill, id: 90817 };
+  for (const s of [shop, { title: 'ESTIMATE', name: '', phone: '', address: '' }, {}]) for (const t of [JSON.stringify(receiptRows(b, s)), billText(b, s)]) assert.ok(!/90817|No\.|My Shop/i.test(t), t);
+  assert.deepEqual(receiptRows(b, {})[0], { l: 'ESTIMATE', center: true, bold: true, big: true });
+  assert.ok(billText(b, {}).startsWith('*ESTIMATE*\n5 Jan 2026'));
 });
 test('a large total still fits', () => {
   const big = { ...bill, discount: 0, lines: [{ name: 'X', price: 9999999, qty: 9 }] };
@@ -49,7 +55,7 @@ test('RawBT link round-trips', () => {
 });
 test('WhatsApp message and link', () => {
   const b = { ...bill, customer: 'Ramesh & Sons' }, t = billText(b, shop);
-  for (const s of ['*Test Store*', 'ESTIMATE no. 7', 'For Ramesh & Sons', '2 x ₹1,250 = ₹2,500', 'Discount ₹50', '*Total ₹2,748.5*']) assert.ok(t.includes(s), s);
+  for (const s of ['*Test Store*', 'ESTIMATE\n5 Jan 2026, ', 'For Ramesh & Sons', '2 x ₹1,250 = ₹2,500', 'Discount ₹50', '*Total ₹2,748.5*']) assert.ok(t.includes(s), s);
   assert.equal(new URL(whatsappUrl(t, '919812345678', false)).searchParams.get('text'), t);
   const i = whatsappUrl(t, '', true); assert.ok(i.startsWith('intent://send?text=') && i.endsWith(';end;') && !i.slice(0, i.indexOf('#Intent')).includes('&'));
 });

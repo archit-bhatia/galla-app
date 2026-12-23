@@ -29,11 +29,11 @@ const screen = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : [
 
 /* ================= small pieces ================= */
 const toastEl = $('#toast'), sheet = $('#sheet'); let toastT;
-function toast(text, undo) {
+function toast(text, undo, ms = undo ? 6000 : 2800) {
   ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(toastEl);
   toastEl.textContent = text; toastEl.classList.add('on');
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { toastEl.classList.remove('on'); undo(); }; toastEl.append(b); }
-  clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), undo ? 6000 : 2800);
+  clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), ms);
 }
 function openSheet(title, body, actions = {}, foot = '', tall = false) {
   if (!toastEl.querySelector('button')) toastEl.classList.remove('on');
@@ -67,13 +67,13 @@ const demo = /\.vercel\.app$/.test(location.hostname) && location.hostname !== '
 function itemRow(i) {
   const l = lineOf(i.id);
   return `<div class="item ${l ? 'on' : ''}"><button class="tap" data-do="add" data-id="${i.id}"><b>${esc(i.name)}</b><span class="price">${rs(l ? l.price : i.price)}</span>${stockOn() && i.stock != null ? ` &nbsp;<span class="${isLow(i) ? 'low' : 'mut'}">${count(i)}</span>` : ''}</button>
-    ${l ? `<div class="step"><button data-do="less" data-id="${i.id}" aria-label="One less ${esc(i.name)}">−</button><span class="num">${n(l.qty)}</span><button data-do="add" data-id="${i.id}" aria-label="One more ${esc(i.name)}">+</button></div>` : ''}</div>`;
+    ${l ? `<div class="step"><button data-do="less" data-id="${i.id}" aria-label="One less ${esc(i.name)}">−</button><input data-q="${i.id}" inputmode="decimal" enterkeyhint="done" autocomplete="off" maxlength="7" value="${l.qty}" aria-label="How many ${esc(i.name)}"><button data-do="add" data-id="${i.id}" aria-label="One more ${esc(i.name)}">+</button></div>` : ''}</div>`;
 }
 const often = () => items.length > 12 ? items.filter(i => i.sold).sort((a, b) => b.sold - a.sold).slice(0, 6) : [];
 function hitsHtml() {
   if (!items.length && !query) return `<div class="empty"><p><b>What are you selling?</b></p><p>Add it once with its price. After that, making a bill is just tapping it.</p><div class="acts"><button class="btn pri" data-do="newItem">Add first item</button><button class="btn" data-do="many">Paste a whole list</button>${demo ? '<button class="btn" data-do="sample">Fill with sample items</button>' : ''}</div></div>`;
-  const hit = find(query), top = query ? [] : often(), make = query && !same(query) ? `<button class="btn" style="margin-top:.6rem" data-do="newFromSearch">+ Add new item “${esc(query)}”</button>` : '';
-  return (top.length > 2 ? `<h2>Sold most</h2><div class="list">${top.map(itemRow).join('')}</div><h2>All items</h2>` : '') + (hit.length ? `<div class="list">${hit.map(itemRow).join('')}</div>` : '') + make;
+  const top = !query && often().length > 2 ? often() : [], hit = find(query).filter(i => !top.includes(i)), make = query && !same(query) ? hit.length ? `<p class="empty" style="padding:.6rem">Not in the list? <button class="link" data-do="newFromSearch">Add “${esc(query)}”</button></p>` : `<button class="btn" style="margin-top:.6rem" data-do="newFromSearch">+ Add new item “${esc(query)}”</button>` : '';
+  return (top.length ? `<h2>Sold most</h2><div class="list">${top.map(itemRow).join('')}</div><h2>Other items</h2>` : '') + (hit.length ? `<div class="list">${hit.map(itemRow).join('')}</div>` : '') + make;
 }
 function drawBill() {
   $('#view').innerHTML = `${draft.editId ? `<div class="status row"><span class="grow">Changing bill ${draft.editId}</span><button class="link" data-do="leave">Leave as it was</button></div>` : ''}<div class="search"><input id="q" type="search" placeholder="${items.length ? 'Search or write a new item' : 'Write an item name'}" autocomplete="off" enterkeyhint="search" maxlength="60" value="${esc(query)}" aria-label="Search item"></div><div id="hits">${hitsHtml()}</div>`;
@@ -82,7 +82,7 @@ function drawBill() {
 }
 function drawBar() {
   const t = totals(), bar = $('#cartbar'); bar.hidden = screen() !== 'bill' || !draft.lines.length;
-  bar.innerHTML = `<button data-do="cart"><span>See bill (${n(t.qty)})</span><span class="num">${rs(t.total)}</span></button>`;
+  bar.innerHTML = `${draft.editId ? '' : '<button class="clear" data-do="clear">Clear</button>'}<button class="see" data-do="cart"><span>See bill (${n(t.qty)})</span><span class="num">${rs(t.total)}</span></button>`;
 }
 function changed() { D.saveDraft(); if (screen() === 'bill' && $('#hits')) $('#hits').innerHTML = hitsHtml(); drawBar(); }
 function add(id) {
@@ -96,6 +96,22 @@ function less(id) {
   changed();
 }
 
+function clearBill() {
+  const was = { ...draft }; D.clearDraft(); closeSheet(); changed();
+  toast('Bill cleared', () => {                           // Undo also keeps anything tapped since
+    const since = draft.lines; Object.assign(draft, was);
+    for (const l of since) { const same = l.itemId != null && lineOf(l.itemId); if (same) same.qty = P.round2(same.qty + l.qty); else draft.lines.push(l); }
+    changed();
+  }, 10e3);
+}
+// Typing a quantity. The list is not redrawn meanwhile, so the keypad stays open and the next tap is not lost.
+const typedQty = e => { const l = lineOf(+e.target.dataset.q), q = P.round2(parseFloat(e.target.value)); if (l && q > 0) { l.qty = q; D.saveDraft(); drawBar(); } };
+document.addEventListener('input', e => { if (e.target.dataset?.q) typedQty(e); });
+document.addEventListener('focusin', e => { const t = e.target; if (t.matches?.('.step input, .line input[data-f=price]')) setTimeout(() => document.activeElement === t && t.select(), 0); });   // the first digit replaces the old number
+document.addEventListener('focusout', e => { const d = e.target.dataset || {}, l = d.q ? lineOf(+d.q) : d.f === 'qty' ? draft.lines[d.k] : null; if (l && !(parseFloat(e.target.value) > 0)) e.target.value = l.qty; });   // left empty: as it was
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('.step input, .line input[data-f=price]')) e.target.blur(); });
+addEventListener('resize', () => { const t = document.activeElement; if (t?.dataset?.q) t.scrollIntoView({ block: 'center' }); });      // the keypad opened over the list
+
 function openCart() {
   const L = draft.lines, usual = l => items.find(i => i.id === l.itemId);
   const row = (l, k) => `<div class="line"><div class="row"><b class="grow">${esc(l.name)}</b><b class="num" id="lt${k}"></b></div>
@@ -107,7 +123,7 @@ function openCart() {
   {
     cLess: k => step(+k, -1), cMore: k => step(+k, 1),
     other: () => { const k = L.push({ itemId: null, name: 'Other', price: 0, qty: 1 }) - 1; changed(); openCart(); $('#lp' + k).focus(); },
-    clear: () => { const was = { ...draft }; D.clearDraft(); closeSheet(); toast('Bill cleared', () => { Object.assign(draft, was); changed(); }); },
+    clear: clearBill,
     save: () => once(finish),
   }, `<div class="row" style="margin-bottom:.5rem"><span class="grow">Total</span><span class="big num" id="cTotal"></span></div><button class="btn pri" data-do="save">${draft.editId ? 'Save changes' : printer() && shop.autoPrint ? 'Save and print' : 'Save bill'}</button>`);
   const show = () => { L.forEach((l, k) => { $('#lt' + k).textContent = rs(P.lineTotal(l)); const t = $('#lk' + k); if (t) t.hidden = !(l.price > 0) || l.price === usual(l).price; }); $('#cTotal').textContent = rs(totals().total); };
@@ -120,6 +136,7 @@ function openCart() {
   sheet.oninput = e => {
     const { k, f } = e.target.dataset, num = () => Math.max(0, P.round2(parseFloat(e.target.value) || 0));
     if (f === 'keep') L[k].keep = e.target.checked;
+    else if (f === 'qty') { if (num() > 0) L[k].qty = num(); }
     else if (f) L[k][f] = num();
     else if (e.target.id === 'cDisc') draft.discount = num();
     else if (e.target.id === 'cName') draft.customer = e.target.value.trim();
@@ -166,7 +183,7 @@ function showBill(bill, status = '') {
 function setStatus(t, bad) { const s = $('#st'); if (s) { s.className = 'status' + (bad ? ' bad' : ''); s.textContent = t; } }
 async function sendPicture(bill) {
   const c = P.drawReceipt(P.receiptRows(bill, shop), 440, 30, 2), blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  await giveFile(new File([blob], `bill-${bill.id}.png`, { type: 'image/png' }));
+  await giveFile(new File([blob], `estimate-${new Date(bill.ts).toLocaleDateString('en-CA')}.png`, { type: 'image/png' }));
 }
 function sendMessage(bill, status) {
   openSheet('Send as text', `<label style="margin:0">Customer’s mobile number<input id="ph" type="tel" inputmode="tel" autocomplete="off" placeholder="98765 43210" value="${esc(bill.phone || '')}"></label><p class="mut">The number does not have to be saved in your phone. Leave it empty to choose someone in WhatsApp.</p>`,
@@ -286,11 +303,13 @@ const TEST = () => ({ id: 0, ts: Date.now(), total: 100, discount: 0, customer: 
 function drawShop() {
   const s = shop, sup = P.support(), opt = (v, t, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`;
   $('#view').innerHTML = `<h1>Settings</h1><h2>Backup</h2><div id="bk">${backupHtml()}</div>
-    <h2 class="sec">On the bill</h2><div class="card"><label style="margin:0">Shop name<input id="sName" maxlength="60" value="${esc(s.name)}"></label><label>Phone<input id="sPhone" type="tel" value="${esc(s.phone)}"></label><label>Address<input id="sAddr" maxlength="120" value="${esc(s.address)}"></label>${ON.extras ? `<div class="two"><label>Heading<input id="sTitle" maxlength="30" value="${esc(s.title)}"></label><label>Last line<input id="sFoot" maxlength="80" value="${esc(s.footer)}"></label></div>` : ''}<div class="acts"><button class="btn pri" data-do="saveShop">Save</button></div></div>
+    <h2 class="sec">On the bill</h2><div class="card" id="onBill"><label style="margin:0">Shop name<input id="sName" data-s="name" maxlength="60" value="${esc(s.name)}"></label><label>Phone<input id="sPhone" data-s="phone" type="tel" value="${esc(s.phone)}"></label><label>Address<input id="sAddr" data-s="address" maxlength="120" value="${esc(s.address)}"></label>${ON.extras ? `<div class="two"><label>Heading<input id="sTitle" data-s="title" maxlength="30" value="${esc(s.title)}"></label><label>Last line<input id="sFoot" data-s="footer" maxlength="80" value="${esc(s.footer)}"></label></div>` : ''}<p class="mut" id="saved" role="status">Changes save by themselves. Leave these empty to show only “Estimate”.</p></div>
     <h2 class="sec">Screen</h2><div class="card"><label style="margin:0">Letter size<select id="sSize">${opt(18, 'Small', s.size)}${opt(20, 'Normal', s.size)}${opt(23, 'Big', s.size)}${opt(26, 'Very big', s.size)}</select></label></div>
     ${ON.stock ? `<div class="card"><label style="margin:0">Count stock<select id="sStock">${opt('', 'No', s.stock ? 1 : '')}${opt(1, 'Yes', s.stock ? 1 : '')}</select></label><p class="mut">Bills work the same either way.</p></div>` : ''}
     ${ON.print ? `<div class="card"><label style="margin:0">Printer<select id="pKind">${opt('', 'No printer', s.printer)}${opt('classic', 'Bluetooth' + (sup.classic ? '' : ' (not on this phone)'), s.printer)}${opt('ble', 'Bluetooth LE' + (sup.ble ? '' : ' (not on this phone)'), s.printer)}${opt('rawbt', 'RawBT app', s.printer)}</select></label>
-    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.2</p>`;
+    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.3</p>`;
+  $('#onBill').oninput = e => { D.saveShop({ [e.target.dataset.s]: e.target.value.trim() }); C.changed(); };
+  $('#onBill').onchange = () => { $('#saved').textContent = 'Saved.'; copy(); };
   $('#sSize').onchange = e => { D.saveShop({ size: +e.target.value }); size(); }; if (ON.stock) $('#sStock').onchange = e => { D.saveShop({ stock: !!e.target.value }); C.changed(); };
   if (ON.print) $('#pKind').onchange = async e => { await P.forgetPrinter(); D.saveShop({ printer: e.target.value }); drawShop(); };
   if (printer()) { $('#pPaper').onchange = e => D.saveShop({ paper: +e.target.value }); $('#pAuto').onchange = e => D.saveShop({ autoPrint: !!e.target.value }); }
@@ -335,12 +354,11 @@ addEventListener('hashchange', () => { if (/^#key=/.test(location.hash)) return 
 addEventListener('popstate', () => { if (!location.hash) { closeSheet(); draw(); } });
 
 const actions = {
-  add: id => add(+id), less: id => less(+id), cart: openCart, newFromSearch: () => openItem(null, query, true), low: () => { onlyLow = !onlyLow; draw(); },
+  add: id => add(+id), less: id => less(+id), cart: openCart, clear: clearBill, newFromSearch: () => openItem(null, query, true), low: () => { onlyLow = !onlyLow; draw(); },
   leave: () => { D.clearDraft(); draw(); toast('Nothing was changed'); },
   sample: () => once(async () => { for (const [name, price] of [['Steel dinner set', 1250], ['Glass set of 6', 350], ['Lunch box', 260], ['Non-stick kadhai', 899], ['Tea set', 480]]) await D.addItem({ name, price }); if (!shop.name) D.saveShop({ name: 'Demo Store' }); await touched(); }),
   open: async id => showBill(await D.db.bills.get(+id)), older: () => { days += 60; draw(); },
   fixAdd: addFix, next: id => step(id), fixMore, newItem: () => screen() === 'bill' ? openItem(null, query, true) : openItem(), item: openItem, many: openMany,
-  saveShop: () => { D.saveShop({ name: val('sName'), phone: val('sPhone'), address: val('sAddr'), ...(ON.extras ? { title: val('sTitle') || 'ESTIMATE', footer: val('sFoot') } : {}) }); C.changed(); copy(); toast('Saved'); },
   test: () => once(() => print(TEST())), testPick: () => once(() => print(TEST(), true)), file: () => once(sendFile), restore: () => $('#file').click(),
   on: () => once(async () => { await C.turnOn(); const ok = await copy(true); drawBackup(); notice(); toast(ok ? 'Backup is on. Now send the recovery link.' : 'It is on. The first backup will go when the internet is back.'); }),
   now: () => once(async () => { C.changed(); toast(await copy(true) ? 'Backed up' : 'Could not back up now. Check the internet.'); }),
@@ -362,7 +380,7 @@ async function notice() {
 }
 async function welcome() {
   const old = await D.oldGallaData().catch(() => null);
-  openSheet('Welcome to Galla', `${old ? '<div class="card" style="margin-bottom:.7rem"><b>Your older Galla is on this phone.</b><div class="acts"><button class="btn pri" data-do="oldData">Bring in items and bills</button></div></div>' : ''}<label style="margin:0">What is your shop’s name?<input id="wName" autocomplete="organization" maxlength="60"></label><label>Shop phone (if you want)<input id="wPhone" type="tel" autocomplete="tel"></label><p class="mut">These go on top of every bill.</p>${online === 'taken' ? '<p>Had Galla on another phone? Open your recovery link on this one.</p>' : ''}`,
+  openSheet('Welcome to Galla', `${old ? '<div class="card" style="margin-bottom:.7rem"><b>Your older Galla is on this phone.</b><div class="acts"><button class="btn pri" data-do="oldData">Bring in items and bills</button></div></div>' : ''}<label style="margin:0">Shop name (if you want)<input id="wName" autocomplete="organization" maxlength="60"></label><label>Shop phone (if you want)<input id="wPhone" type="tel" autocomplete="tel"></label><p class="mut">These go on top of every bill. Leave them empty to show only “Estimate”.</p>${online === 'taken' ? '<p>Had Galla on another phone? Open your recovery link on this one.</p>' : ''}`,
     { start: () => { D.saveShop({ name: val('wName'), phone: val('wPhone'), ready: true }); closeSheet(); } }, '<button class="btn pri" data-do="start">Start</button>');
 }
 function linkOpened() {

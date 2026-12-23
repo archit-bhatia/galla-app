@@ -34,6 +34,7 @@ label { display:block; margin:.667rem 0 0; font-size:.833rem; color:var(--mut); 
 #notice { background:var(--warn); padding:.556rem .778rem; display:flex; gap:.556rem; align-items:center; }
 #cartbar { position:fixed; inset:auto 0 calc(var(--nav) + env(safe-area-inset-bottom)); z-index:3; padding:.444rem .667rem; }
 #cartbar button { display:flex; justify-content:space-between; align-items:center; width:100%; max-width:34.222rem; margin:auto; min-height:3.444rem; padding:0 1rem; background:var(--pri); color:#fff; border-radius:.778rem; font-weight:700; font-size:1.111rem; box-shadow:0 4px .778rem #0004; }
+#cartbar { display:flex; gap:.5rem; justify-content:center; } #cartbar .see { margin:0; flex:1; } #cartbar .clear { flex:none; width:auto; margin:0; padding:0 .9rem; background:#fff; color:var(--bad); border:2px solid var(--line); font-size:1rem; }
 #nav { position:fixed; inset:auto 0 0; z-index:4; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
 #nav button { flex:1; height:var(--nav); font-size:min(.85rem,4.4vw); font-weight:600; color:var(--mut); position:relative; } #nav button.on { color:var(--pri); font-weight:800; }
 #nav svg { display:block; margin:0 auto 3px; width:1.444rem; } svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
@@ -58,6 +59,7 @@ body.set #notice { display:none; }
 .pick { display:block; width:100%; padding:.7rem .8rem; text-align:left; background:#fff; border:2px solid var(--edge); border-radius:.667rem; } .pick small { display:block; } .pick.on { border-color:var(--pri); background:var(--soft); }
 label.tick { display:flex; align-items:center; gap:.6rem; min-height:2.6rem; margin:.3rem 0 0; color:var(--ink); } label.tick input { width:1.4rem; min-height:1.4rem; height:1.4rem; margin:0; flex:none; accent-color:var(--pri); }
 .line .row { flex-wrap:wrap; } .line b.grow { min-width:60%; } .line input.grow { min-width:4.6rem; }
-.line .step input { width:3.2rem; min-height:2.6rem; border:0; padding:0; text-align:center; }
+.step input:focus { background:var(--warn); }
+.step input { width:3.3rem; font-weight:700; scroll-margin:5rem 0 11rem; min-height:2.6rem; border:0; padding:0; text-align:center; }
 #nav i { position:absolute; top:.3rem; left:calc(50% + .5rem); min-width:1.2rem; padding:0 .25rem; border-radius:1rem; background:var(--bad); color:#fff; font:700 .7rem/1.2rem Roboto,system-ui,sans-serif; }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }

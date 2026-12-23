@@ -19,15 +19,13 @@ const tidy = s => String(s ?? '')
 export function receiptRows(bill, shop) {
   const rows = [];
   const add = (l, o = {}) => rows.push({ l: tidy(l), ...o, ...(o.r != null ? { r: tidy(o.r) } : {}) });
-  add(shop.name || 'My Shop', { center: true, bold: true, big: true });
+  // No bill number anywhere a customer can see it: it would tell them how many bills the shop makes.
+  if (shop.name) add(shop.name, { center: true, bold: true, big: true });
   if (shop.address) add(shop.address, { center: true });
   if (shop.phone) add('Ph: ' + shop.phone, { center: true });
-  add(shop.title || 'ESTIMATE', { center: true, bold: true });
+  add(shop.title || 'ESTIMATE', { center: true, bold: true, big: !shop.name });
   const d = new Date(bill.ts);
-  add('No. ' + (bill.id ?? '-'), {
-    r: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' +
-       d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase(),
-  });
+  add(d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }), { r: d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase() });
   if (bill.customer) add('Name: ' + bill.customer);
   rows.push({ rule: true });
   if (bill.cancelled) { add('*** CANCELLED ***', { center: true, bold: true }); rows.push({ rule: true }); }
@@ -49,8 +47,8 @@ export function receiptRows(bill, shop) {
 
 // The bill as a WhatsApp message. Stars make text bold there.
 export function billText(bill, shop) {
-  const t = billTotals(bill.lines, bill.discount), d = new Date(bill.ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  return [`*${shop.name || 'Bill'}*`, `${shop.title || 'ESTIMATE'} no. ${bill.id}, ${d}`, ...(bill.customer ? [`For ${bill.customer}`] : []), '',
+  const t = billTotals(bill.lines, bill.discount), d = new Date(bill.ts), title = shop.title || 'ESTIMATE';
+  return [...(shop.name ? [`*${shop.name}*`, title] : [`*${title}*`]), `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}`, ...(bill.customer ? [`For ${bill.customer}`] : []), '',
     ...bill.lines.map(l => `${l.name}\n${num(l.qty)} x ₹${num(l.price)} = ₹${num(lineTotal(l))}`), '',
     ...(t.discount ? [`Subtotal ₹${num(t.subtotal)}`, `Discount ₹${num(t.discount)}`] : []), `*Total ₹${num(t.total)}*`,
     ...(shop.phone || shop.footer ? [''] : []), ...(shop.phone ? [`Phone ${shop.phone}`] : []), ...(shop.footer ? [shop.footer] : [])].join('\n');
