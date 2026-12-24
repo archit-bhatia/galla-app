@@ -20,7 +20,7 @@ npm install
 python3 -m http.server 8080
 node --test tests/*.test.mjs
 ```
-- **Change `VERSION` in `sw.js` on every release.** Phones notice an update only when that file changes. An open app then switches by itself, and an unfinished bill is kept.
+- **Run `node tools/release.mjs` before every release.** It gives `sw.js` a new version and the fingerprint of every file. Phones update only when `sw.js` changes, and refuse a mix of old and new files. An open app then switches by itself, and an unfinished bill is kept.
 - `main` is live. Vercel deploys every push to it.
 - Data belongs to the web address it was entered on, so do not enter real data on a preview address.
 

@@ -48,3 +48,4 @@ test('the spare link is kept for the account owner and never handed out', async 
   assert.equal((await api.PUT(req('PUT', '?name=recovery-link.txt', pass, 'x'))).status, 400);
 });
 test('says so when no store is connected', async () => assert.equal((await makeApi(fake(false)).GET(req('GET', '?status'))).status, 503));
+test('sw.js matches the files being released', async () => assert.deepEqual((await import('../tools/release.mjs')).stale(), [], 'run: node tools/release.mjs'));
