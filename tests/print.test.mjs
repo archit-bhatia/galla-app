@@ -16,7 +16,7 @@ const text = b => { // strip commands, keep printable lines
 };
 
 test('totals round money and cap the discount', () => {
-  assert.deepEqual(billTotals([{ price: 0.1, qty: 3 }]), { subtotal: 0.3, discount: 0, total: 0.3, qty: 3 });
+  assert.deepEqual(billTotals([{ price: 0.1, qty: 3 }]), { subtotal: 0.3, discount: 0, packing: 0, total: 0.3, qty: 3 });
   assert.equal(billTotals([{ price: 100, qty: 1 }], 500).total, 0);
   assert.equal(billTotals([{ price: 100, qty: 1 }], -5).total, 100);
 });
@@ -28,11 +28,18 @@ test('receipt carries the amounts', () => {
   for (const s of ['ESTIMATE', '2 x 1,250', '2,500', '3 x 99.5', '298.5', '-50', 'Rs.2,748.5']) assert.ok(t.includes(s), s);
   assert.ok(!t.includes('?'));
 });
+test('packing is added, old discounts still count, the dot comes first', () => {
+  assert.equal(billTotals(bill.lines, 50, 30).total, 2778.5); assert.equal(billTotals(bill.lines, 50).total, 2748.5); assert.equal(billTotals(bill.lines, 0, -5).total, 2798.5);
+  const b = { ...bill, discount: 0, packing: 30 }, rows = receiptRows(b, shop), p = text(toEscPos(rows)).join('\n');
+  assert.ok(rows[0].dot && rows[0].center); assert.equal(needsPicture(rows), false); assert.equal(text(toEscPos(rows))[0], '.');
+  assert.match(p, /Subtotal +2,798\.5\nPacking charge +30\n/); assert.ok(p.includes('Rs.2,828.5') && !p.includes('Discount'));
+  assert.ok(billText(b, shop).includes('Packing charge ₹30\n*Total ₹2,828.5*')); assert.ok(!billText(bill, shop).includes('Packing'));
+});
 test('customers never see a bill number, and no shop name is made up', () => {
   const b = { ...bill, id: 90817 };
   for (const s of [shop, { title: 'ESTIMATE', name: '', phone: '', address: '' }, {}]) for (const t of [JSON.stringify(receiptRows(b, s)), billText(b, s)]) assert.ok(!/90817|No\.|My Shop/i.test(t), t);
-  assert.deepEqual(receiptRows(b, {})[0], { l: 'ESTIMATE', center: true, bold: true, big: true });
-  assert.ok(billText(b, {}).startsWith('*ESTIMATE*\n5 Jan 2026'));
+  assert.deepEqual(receiptRows(b, {})[1], { l: 'ESTIMATE', center: true, bold: true, big: true });
+  assert.ok(billText(b, {}).startsWith('•\n*ESTIMATE*\n5 Jan 2026'));
 });
 test('a large total still fits', () => {
   const big = { ...bill, discount: 0, lines: [{ name: 'X', price: 9999999, qty: 9 }] };

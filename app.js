@@ -3,7 +3,7 @@ import * as P from './print.js';
 import * as C from './cloud.js';
 
 // What the shop sees. Start small: turn one on when the shopkeeper asks for it. Hidden parts keep their saved data.
-const ON = { replace: false, stock: false, correct: false, print: false, extras: false };
+const ON = { replace: false, stock: false, correct: false, print: false, discount: false, extras: false };
 
 // The words on the replacement screens. Change them here to the ones the shop uses.
 const W = {
@@ -57,7 +57,7 @@ const nameList = () => `<datalist id="names">${names.slice(0, 200).map(x => `<op
 
 /* ================= new bill (home): the items are right here, tap to add ================= */
 const stockOn = () => ON.stock && shop.stock, printer = () => ON.print && shop.printer;
-const totals = () => P.billTotals(draft.lines, draft.discount);
+const totals = () => P.billTotals(draft.lines, draft.discount, draft.packing);
 const lineOf = id => draft.lines.find(l => l.itemId === id), same = q => items.find(i => i.name.toLowerCase() === q.toLowerCase());
 const find = q => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return items.filter(i => w.every(x => i.name.toLowerCase().includes(x))); };
 // Stock shows only when it is switched on and the item was counted. Below zero means the count is wrong, so say that.
@@ -118,7 +118,8 @@ function openCart() {
     <div class="row"><div class="step"><button data-do="cLess" data-k="${k}" aria-label="One less ${esc(l.name)}">−</button><input data-k="${k}" data-f="qty" id="lq${k}" inputmode="decimal" value="${l.qty}" aria-label="How many"><button data-do="cMore" data-k="${k}" aria-label="One more ${esc(l.name)}">+</button></div><span class="mut">×</span><span>₹</span><input class="grow" data-k="${k}" data-f="price" id="lp${k}" inputmode="decimal" value="${l.price || ''}" aria-label="Price of one"></div>
     ${ON.extras && usual(l) ? `<label class="tick" id="lk${k}"><input type="checkbox" data-k="${k}" data-f="keep" ${l.keep ? 'checked' : ''}>Use this price every time</label>` : ''}</div>`;
   openSheet(draft.editId ? `Changing bill ${draft.editId}` : 'Bill', `<div class="list">${L.map(row).join('')}</div>
-    <div class="two"><label>Discount ₹<input id="cDisc" inputmode="decimal" value="${draft.discount || ''}" placeholder="0"></label><label>Customer name<input id="cName" list="names" autocomplete="off" maxlength="60" value="${esc(draft.customer)}" placeholder="Optional"></label></div>${nameList()}
+    ${ON.discount || draft.discount ? `<label>Discount ₹<input id="cDisc" inputmode="decimal" value="${draft.discount || ''}" placeholder="0"></label>` : ''}
+    <div class="two"><label>Packing charge ₹<input id="cPack" inputmode="decimal" enterkeyhint="done" maxlength="8" value="${draft.packing || ''}" placeholder="0"></label><label>Customer name<input id="cName" list="names" autocomplete="off" maxlength="60" value="${esc(draft.customer)}" placeholder="Optional"></label></div>${nameList()}
     <div class="acts">${ON.extras ? '<button class="btn" data-do="other">+ Other amount</button>' : ''}${draft.editId ? '' : '<button class="btn bad" data-do="clear">Clear this bill</button>'}</div>`,
   {
     cLess: k => step(+k, -1), cMore: k => step(+k, 1),
@@ -139,6 +140,7 @@ function openCart() {
     else if (f === 'qty') { if (num() > 0) L[k].qty = num(); }
     else if (f) L[k][f] = num();
     else if (e.target.id === 'cDisc') draft.discount = num();
+    else if (e.target.id === 'cPack') draft.packing = num();
     else if (e.target.id === 'cName') draft.customer = e.target.value.trim();
     else return;
     show(); changed();
@@ -169,16 +171,26 @@ function picker(title, choose) {
 
 /* ================= one saved bill ================= */
 function showBill(bill, status = '') {
-  if (bill.cancelled) openSheet(`Bill ${bill.id} · ${rs(bill.total)}`, '<div class="status bad">This bill is cancelled. It is not counted.</div><div id="paper"></div>', { undelete: () => once(async () => { await D.setDeleted(bill.id, false); await touched(); showBill(await D.db.bills.get(bill.id), 'Bill is back.'); }) }, '<button class="btn" data-do="undelete">Bring it back</button>');
+  if (bill.cancelled) openSheet(`Bill ${bill.id} · ${rs(bill.total)}`, '<div class="status bad">This bill is cancelled. It is not counted.</div><div id="paper"></div><div class="acts"><button class="btn bad" data-do="del">Delete bill</button></div>', { del: () => erase([bill.id]), undelete: () => once(async () => { await D.setDeleted(bill.id, false); await touched(); showBill(await D.db.bills.get(bill.id), 'Bill is back.'); }) }, '<button class="btn" data-do="undelete">Bring it back</button>');
   else openSheet(`Bill ${bill.id} · ${rs(bill.total)}`, `<div id="st"></div><button class="btn send" data-do="pic">Send on WhatsApp</button><div class="acts ${printer() ? 'two' : ''}" style="margin-bottom:.8rem"><button class="btn" data-do="msg">Send as text</button>${printer() ? '<button class="btn" data-do="print">Print</button>' : ''}</div>
-    <div id="paper"></div><div class="acts ${ON.correct ? 'two' : ''}">${ON.correct ? '<button class="btn" data-do="change">Correct it</button>' : ''}<button class="btn bad" data-do="del">Cancel bill</button></div>`,
+    <div id="paper"></div><div class="acts ${ON.correct ? 'two' : ''}">${ON.correct ? '<button class="btn" data-do="change">Correct it</button>' : ''}<button class="btn bad" data-do="del">Delete bill</button></div>`,
   {
     pic: () => once(() => sendPicture(bill)), msg: () => sendMessage(bill, status), print: () => once(() => print(bill)),
     change: () => { D.changeBill(bill); go('bill'); openCart(); },
-    del: () => once(async () => { await D.setDeleted(bill.id, true); await touched(); closeSheet(); toast(`Bill ${bill.id} cancelled`, () => once(async () => { await D.setDeleted(bill.id, false); await touched(); })); }),
+    del: () => erase([bill.id]),
   }, status ? '<button class="btn" data-do="close">Next bill</button>' : '');
   const c = P.drawReceipt(P.receiptRows(bill, shop), 384, 20, 2); c.className = 'paper'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Bill ${bill.id}, total ${rs(bill.total)}`); $('#paper').append(c);
   if (status) setStatus(status);
+}
+const erase = ids => once(async () => {
+  const gone = await D.eraseBills(ids); await touched(); closeSheet();
+  toast(ids.length === 1 ? 'Bill deleted' : `${ids.length} bills deleted`, () => once(async () => { await D.putBack(gone); await touched(); }), 10e3);
+});
+async function openErase() {
+  const all = await D.db.bills.toArray(), before = all.filter(b => b.ts < dayStart()), many = l => `${l.length} bill${l.length === 1 ? '' : 's'}`;
+  const go = (l, what) => async () => { if (await ask(`Delete ${what}: ${many(l)}?\n\nThey also leave your sale totals. Items and prices stay.`, `Yes, delete ${many(l)}`, 'Keep them', true)) erase(l.map(b => b.id)); };
+  openSheet('Delete bills', `<div class="acts" style="margin-top:0">${before.length && before.length < all.length ? `<button class="btn bad" data-do="before">Before today (${before.length})</button>` : ''}<button class="btn bad" data-do="every">All bills (${all.length})</button></div><p class="mut">To delete just one, open that bill and tap Delete bill.</p>`,
+    { before: go(before, 'the bills before today'), every: go(all, 'all bills') });
 }
 function setStatus(t, bad) { const s = $('#st'); if (s) { s.className = 'status' + (bad ? ' bad' : ''); s.textContent = t; } }
 async function sendPicture(bill) {
@@ -213,7 +225,7 @@ async function drawOld() {
   const recent = await D.db.bills.where('ts').aboveOrEqual(Math.min(since, month)).reverse().sortBy('ts'), older = await D.db.bills.where('ts').below(since).count(), today = recent.filter(b => b.ts >= dayStart() && !b.cancelled);
   for (const b of recent.filter(b => b.ts >= since)) by.set(dayStart(b.ts), [...(by.get(dayStart(b.ts)) || []), b]);
   if (screen() !== 'old') return;
-  $('#view').innerHTML = `<div class="search"><input id="oq" type="search" autocomplete="off" placeholder="Search customer or item" aria-label="Search customer or item"></div><div id="found"></div><div id="all"><div class="card row"><div class="grow"><small>Today, ${today.length} bill${today.length === 1 ? '' : 's'}</small><div class="big num">${rs(sum(today))}</div></div><div><small>This month</small><div class="price num">${rs(sum(recent.filter(b => b.ts >= month)))}</div></div></div>
+  $('#view').innerHTML = `<div class="search"><input id="oq" type="search" autocomplete="off" placeholder="Search customer or item" aria-label="Search customer or item"></div><div id="found"></div><div id="all"><div class="card row"><div class="grow"><small>Today, ${today.length} bill${today.length === 1 ? '' : 's'}</small><div class="big num">${rs(sum(today))}</div></div><div><small>This month</small><div class="price num">${rs(sum(recent.filter(b => b.ts >= month)))}</div></div></div>${recent.length || older ? '<div style="text-align:right;margin-top:.3rem"><button class="link" style="color:var(--bad)" data-do="eraseMany">Delete bills</button></div>' : ''}
     ${[...by].map(([d, l]) => `<div class="day"><span>${dayName(d)}</span><span class="num">${rs(sum(l))}</span></div><div class="list">${l.map(billRow).join('')}</div>`).join('') || '<div class="empty">Bills you save will show here.</div>'}${older ? '<div class="acts"><button class="btn" data-do="older">Show older bills</button></div>' : ''}</div>`;
   let turn = 0;
   $('#oq').oninput = async e => {
@@ -307,7 +319,7 @@ function drawShop() {
     <h2 class="sec">Screen</h2><div class="card"><label style="margin:0">Letter size<select id="sSize">${opt(18, 'Small', s.size)}${opt(20, 'Normal', s.size)}${opt(23, 'Big', s.size)}${opt(26, 'Very big', s.size)}</select></label></div>
     ${ON.stock ? `<div class="card"><label style="margin:0">Count stock<select id="sStock">${opt('', 'No', s.stock ? 1 : '')}${opt(1, 'Yes', s.stock ? 1 : '')}</select></label><p class="mut">Bills work the same either way.</p></div>` : ''}
     ${ON.print ? `<div class="card"><label style="margin:0">Printer<select id="pKind">${opt('', 'No printer', s.printer)}${opt('classic', 'Bluetooth' + (sup.classic ? '' : ' (not on this phone)'), s.printer)}${opt('ble', 'Bluetooth LE' + (sup.ble ? '' : ' (not on this phone)'), s.printer)}${opt('rawbt', 'RawBT app', s.printer)}</select></label>
-    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.3</p>`;
+    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.4</p>`;
   $('#onBill').oninput = e => { D.saveShop({ [e.target.dataset.s]: e.target.value.trim() }); C.changed(); };
   $('#onBill').onchange = () => { $('#saved').textContent = 'Saved.'; copy(); };
   $('#sSize').onchange = e => { D.saveShop({ size: +e.target.value }); size(); }; if (ON.stock) $('#sStock').onchange = e => { D.saveShop({ stock: !!e.target.value }); C.changed(); };
@@ -357,7 +369,7 @@ const actions = {
   add: id => add(+id), less: id => less(+id), cart: openCart, clear: clearBill, newFromSearch: () => openItem(null, query, true), low: () => { onlyLow = !onlyLow; draw(); },
   leave: () => { D.clearDraft(); draw(); toast('Nothing was changed'); },
   sample: () => once(async () => { for (const [name, price] of [['Steel dinner set', 1250], ['Glass set of 6', 350], ['Lunch box', 260], ['Non-stick kadhai', 899], ['Tea set', 480]]) await D.addItem({ name, price }); if (!shop.name) D.saveShop({ name: 'Demo Store' }); await touched(); }),
-  open: async id => showBill(await D.db.bills.get(+id)), older: () => { days += 60; draw(); },
+  open: async id => showBill(await D.db.bills.get(+id)), older: () => { days += 60; draw(); }, eraseMany: () => once(openErase),
   fixAdd: addFix, next: id => step(id), fixMore, newItem: () => screen() === 'bill' ? openItem(null, query, true) : openItem(), item: openItem, many: openMany,
   test: () => once(() => print(TEST())), testPick: () => once(() => print(TEST(), true)), file: () => once(sendFile), restore: () => $('#file').click(),
   on: () => once(async () => { await C.turnOn(); const ok = await copy(true); drawBackup(); notice(); toast(ok ? 'Backup is on. Now send the recovery link.' : 'It is on. The first backup will go when the internet is back.'); }),

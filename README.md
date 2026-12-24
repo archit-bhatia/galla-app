@@ -12,7 +12,7 @@ A small-shop app for one Android phone: items with prices, bills and old bills. 
 | `sw.js` | Offline use and updates |
 
 ## Parts that are switched off
-`ON` at the top of `app.js` hides replacements, stock counting, correcting a saved bill, printing and small extras. Their code and saved data stay. Set one to `true` to bring it back.
+`ON` at the top of `app.js` hides replacements, stock counting, correcting a saved bill, printing, discounts and small extras. Their code and saved data stay. Set one to `true` to bring it back.
 
 ## Run, test, release
 ```bash
@@ -32,6 +32,7 @@ node --test tests/*.test.mjs
 ## Rules the code keeps
 - A bill never depends on stock. Counting is off until switched on, and an uncounted item's stock is `null`.
 - Stock changes only inside a transaction that also writes a log entry.
+- Deleting a bill removes it and its log entries for good. It does not move stock. Older daily online copies keep it until their slot is written again, about a month later.
 - A bill is saved before it is shared or printed. A failed print is never resent on its own.
 
 ## The online copy

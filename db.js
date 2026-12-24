@@ -12,7 +12,7 @@ db.version(2).stores({ repairs: '++id, ts' });
 const read = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 export const shop = read('g2.shop', { name: '', phone: '', address: '', title: 'ESTIMATE', footer: 'Thank you! Visit again.', paper: 58, printer: '', autoPrint: true, stock: false, size: 20, ready: false });
 export const saveShop = p => { Object.assign(shop, p); localStorage.setItem('g2.shop', JSON.stringify(shop)); };
-const blank = () => ({ lines: [], discount: 0, customer: '', editId: null });
+const blank = () => ({ lines: [], discount: 0, packing: 0, customer: '', editId: null });
 export const draft = read('g2.draft', blank());       // the unfinished bill survives a call, a crash or a dead battery
 export const saveDraft = () => localStorage.setItem('g2.draft', JSON.stringify(draft));
 export const clearDraft = () => {                     // also brings back a bill that was put aside to change an old one
@@ -21,7 +21,7 @@ export const clearDraft = () => {                     // also brings back a bill
 };
 export function changeBill(bill) {
   if (draft.lines.length && !draft.editId) localStorage.setItem('g2.held', JSON.stringify(draft));
-  Object.assign(draft, blank(), { lines: bill.lines.map(l => ({ ...l })), discount: bill.discount, customer: bill.customer, editId: bill.id }); saveDraft();
+  Object.assign(draft, blank(), { lines: bill.lines.map(l => ({ ...l })), discount: bill.discount, packing: bill.packing || 0, customer: bill.customer, editId: bill.id }); saveDraft();
 }
 // Names used on past bills, newest first, so a customer is always written the same way.
 export const customers = async () => [...new Set((await db.bills.orderBy('ts').reverse().toArray()).map(b => b.customer).filter(Boolean))];
@@ -119,11 +119,11 @@ async function learn(lines) {
   }
   return out;
 }
-export function saveBill({ lines, discount, customer, editId }) {
+export function saveBill({ lines, discount, packing, customer, editId }) {
   return db.transaction('rw', db.items, db.bills, db.log, async () => {
-    const old = editId && await db.bills.get(editId), t = billTotals(lines, discount);
+    const old = editId && await db.bills.get(editId), t = billTotals(lines, discount, packing);
     lines = await learn(lines);
-    const bill = { ...(old || { ts: Date.now() }), lines, discount: t.discount, total: t.total, customer: customer || '', ...(old ? { changed: Date.now() } : {}) };
+    const bill = { ...(old || { ts: Date.now() }), lines, discount: t.discount, packing: t.packing, total: t.total, customer: customer || '', ...(old ? { changed: Date.now() } : {}) };
     bill.id = await db.bills.put(bill);
     await applyDiff(old ? old.lines : [], lines, old ? 'edit' : 'sale', bill.id);
     return bill;
@@ -137,16 +137,27 @@ export function setDeleted(id, gone) {
   });
 }
 
+// Really removes bills and their log entries. Items, prices and stock stay as they are: the goods were sold.
+// Returns what was removed, so Undo can put it back exactly.
+export function eraseBills(ids) {
+  return db.transaction('rw', db.bills, db.log, async () => {
+    const gone = new Set(ids), bills = (await db.bills.bulkGet(ids)).filter(Boolean), log = await db.log.filter(l => gone.has(l.billId)).toArray();
+    await db.bills.bulkDelete(ids); await db.log.bulkDelete(log.map(l => l.id));
+    return { bills, log };
+  });
+}
+export const putBack = ({ bills, log }) => db.transaction('rw', db.bills, db.log, async () => { await db.bills.bulkPut(bills); await db.log.bulkPut(log); });
+
 /* ---------- backup ---------- */
 export async function makeBackup() {
   const { printer, ...s } = shop;
-  return { app: 'galla', v: 4, at: new Date().toISOString(), shop: s, items: await db.items.toArray(), bills: await db.bills.toArray(), log: await db.log.toArray(), repairs: await db.repairs.toArray() };
+  return { app: 'galla', v: 5, at: new Date().toISOString(), shop: s, items: await db.items.toArray(), bills: await db.bills.toArray(), log: await db.log.toArray(), repairs: await db.repairs.toArray() };
 }
 
 // Accepts this version's backups and the first Galla's (v2) backups.
 export function readBackup(d) {
   if (!d || typeof d !== 'object') return null;
-  if (d.v > 4) throw new Error('This backup is from a newer Galla. Update this phone first.');
+  if (d.v > 5) throw new Error('This backup is from a newer Galla. Update this phone first.');
   if (d.v >= 3 && Array.isArray(d.items) && Array.isArray(d.bills)) return { ...d, log: d.log || [], repairs: d.repairs || [] };
   if (!Array.isArray(d.products) || !Array.isArray(d.bills)) return null;
   const counted = new Set((d.movements || []).filter(m => m.type === 'in').map(m => m.productId));

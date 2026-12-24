@@ -3,10 +3,11 @@
 
 export const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 export const lineTotal = l => round2(l.price * l.qty);
-export const billTotals = (lines, discount = 0) => {
+export const billTotals = (lines, discount = 0, packing = 0) => {
   const subtotal = round2(lines.reduce((s, l) => s + lineTotal(l), 0));
   const off = Math.min(Math.max(round2(discount || 0), 0), subtotal);
-  return { subtotal, discount: off, total: round2(subtotal - off), qty: round2(lines.reduce((s, l) => s + l.qty, 0)) };
+  const pack = Math.max(round2(packing || 0), 0);
+  return { subtotal, discount: off, packing: pack, total: round2(subtotal - off + pack), qty: round2(lines.reduce((s, l) => s + l.qty, 0)) };
 };
 
 const num = n => round2(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -19,6 +20,7 @@ const tidy = s => String(s ?? '')
 export function receiptRows(bill, shop) {
   const rows = [];
   const add = (l, o = {}) => rows.push({ l: tidy(l), ...o, ...(o.r != null ? { r: tidy(o.r) } : {}) });
+  rows.push({ l: '.', center: true, bold: true, big: true, dot: true });    // the shopkeeper's blessing, above everything, as on his handwritten bills
   // No bill number anywhere a customer can see it: it would tell them how many bills the shop makes.
   if (shop.name) add(shop.name, { center: true, bold: true, big: true });
   if (shop.address) add(shop.address, { center: true });
@@ -34,11 +36,10 @@ export function receiptRows(bill, shop) {
     add(`  ${num(l.qty)} x ${num(l.price)}`, { r: num(lineTotal(l)) });
   }
   rows.push({ rule: true });
-  const t = billTotals(bill.lines, bill.discount);
-  if (t.discount) {
-    add('Subtotal', { r: num(t.subtotal) });
-    add('Discount', { r: '-' + num(t.discount) });
-  }
+  const t = billTotals(bill.lines, bill.discount, bill.packing);
+  if (t.discount || t.packing) add('Subtotal', { r: num(t.subtotal) });
+  if (t.discount) add('Discount', { r: '-' + num(t.discount) });
+  if (t.packing) add('Packing charge', { r: num(t.packing) });
   add('Total qty', { r: num(t.qty) });
   add('TOTAL', { r: 'Rs.' + num(t.total), bold: true, big: true });
   if (shop.footer) { rows.push({ l: '' }); add(shop.footer, { center: true }); }
@@ -47,10 +48,10 @@ export function receiptRows(bill, shop) {
 
 // The bill as a WhatsApp message. Stars make text bold there.
 export function billText(bill, shop) {
-  const t = billTotals(bill.lines, bill.discount), d = new Date(bill.ts), title = shop.title || 'ESTIMATE';
-  return [...(shop.name ? [`*${shop.name}*`, title] : [`*${title}*`]), `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}`, ...(bill.customer ? [`For ${bill.customer}`] : []), '',
+  const t = billTotals(bill.lines, bill.discount, bill.packing), d = new Date(bill.ts), title = shop.title || 'ESTIMATE';
+  return ['•', ...(shop.name ? [`*${shop.name}*`, title] : [`*${title}*`]), `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}`, ...(bill.customer ? [`For ${bill.customer}`] : []), '',
     ...bill.lines.map(l => `${l.name}\n${num(l.qty)} x ₹${num(l.price)} = ₹${num(lineTotal(l))}`), '',
-    ...(t.discount ? [`Subtotal ₹${num(t.subtotal)}`, `Discount ₹${num(t.discount)}`] : []), `*Total ₹${num(t.total)}*`,
+    ...(t.discount || t.packing ? [`Subtotal ₹${num(t.subtotal)}`] : []), ...(t.discount ? [`Discount ₹${num(t.discount)}`] : []), ...(t.packing ? [`Packing charge ₹${num(t.packing)}`] : []), `*Total ₹${num(t.total)}*`,
     ...(shop.phone || shop.footer ? [''] : []), ...(shop.phone ? [`Phone ${shop.phone}`] : []), ...(shop.footer ? [shop.footer] : [])].join('\n');
 }
 // Indian mobile numbers as people type them. '' means none given, null means it is not a full number.
@@ -134,6 +135,7 @@ export function drawReceipt(rows, width = 384, pad = 0, scale = 1) {
   const ops = []; let y = pad;
   for (const r of rows) {
     if (r.rule) { ops.push({ rule: y + 9 }); y += 20; continue; }
+    if (r.dot) { ops.push({ dot: y + 8 }); y += 24; continue; }
     lay.font = font(r);
     const lh = r.big ? 50 : 32, rw = r.r != null ? lay.measureText(r.r).width + 14 : 0;
     const lead = r.l.startsWith('  ') ? 18 : 0;
@@ -155,6 +157,7 @@ export function drawReceipt(rows, width = 384, pad = 0, scale = 1) {
   g.scale(scale, scale); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; g.textBaseline = 'middle';
   for (const o of ops) {
     if (o.rule) { for (let x = pad; x < W - pad; x += 12) g.fillRect(x, o.rule, 7, 2); continue; }
+    if (o.dot) { g.beginPath(); g.arc(W / 2, o.dot, 5, 0, 7); g.fill(); continue; }
     g.font = o.font; g.textAlign = o.align; g.fillText(o.t, o.x, o.y + o.lh / 2, width);
   }
   return c;
