@@ -140,6 +140,7 @@ export function setDeleted(id, gone) {
 // Really removes bills and their log entries. Items, prices and stock stay as they are: the goods were sold.
 // Returns what was removed, so Undo can put it back exactly.
 export function eraseBills(ids) {
+  copyIsBehind('1');                                    // until the second copy is written again, it still has these bills
   return db.transaction('rw', db.bills, db.log, async () => {
     const gone = new Set(ids), bills = (await db.bills.bulkGet(ids)).filter(Boolean), log = await db.log.filter(l => gone.has(l.billId)).toArray();
     await db.bills.bulkDelete(ids); await db.log.bulkDelete(log.map(l => l.id));
@@ -148,10 +149,35 @@ export function eraseBills(ids) {
 }
 export const putBack = ({ bills, log }) => db.transaction('rw', db.bills, db.log, async () => { await db.bills.bulkPut(bills); await db.log.bulkPut(log); });
 
+/* ---------- second copy on this phone ----------
+   Chrome can empty the database and leave localStorage alone. This copy is written after every change and refills an empty database.
+   BEHIND is set while the copy may be older than the database. Then it is never used without asking. */
+const COPY = 'g2.copy', BEHIND = 'g2.behind', ROOM = 3e6;       // leaves space for the unfinished bill and the settings
+const copyIsBehind = v => { try { v ? localStorage.setItem(BEHIND, v) : localStorage.removeItem(BEHIND); } catch {} };
+export const isBehind = () => !!localStorage.getItem(BEHIND);
+export function secondCopy() {
+  try { const d = readBackup(JSON.parse(localStorage.getItem(COPY))); return d && (d.items.length || d.bills.length) ? d : null; } catch { return null; }
+}
+export const counts = async () => ({ items: await db.items.count(), bills: await db.bills.count() });
+// Item rows are only ever hidden, never deleted. Fewer rows than the copy has means the database lost some, so the copy is kept.
+export const lostSome = c => localStorage.getItem(BEHIND) !== 'restore' && c.items < (secondCopy()?.items.length || 0);
+export async function keepCopy() {
+  try {
+    const { acts, ...d } = await makeBackup(), c = { items: d.items.length, bills: d.bills.length };
+    if ((!c.items && !c.bills) || lostSome(c)) return false;
+    for (const x of [d, { ...d, log: [] }]) {
+      const text = JSON.stringify(x); if (text.length > ROOM) continue;
+      try { localStorage.setItem(COPY, text); copyIsBehind(''); return true; } catch {}
+    }
+  } catch (e) { console.warn(e.message); }
+  copyIsBehind(localStorage.getItem(BEHIND) || '1'); return false;
+}
+
 /* ---------- backup ---------- */
 export async function makeBackup() {
   const { printer, ...s } = shop;
-  return { app: 'galla', v: 5, at: new Date().toISOString(), shop: s, items: await db.items.toArray(), bills: await db.bills.toArray(), log: await db.log.toArray(), repairs: await db.repairs.toArray() };
+  let acts = []; try { acts = JSON.parse(localStorage.getItem('g2.acts') || '[]'); } catch {}
+  return { app: 'galla', v: 5, acts, at: new Date().toISOString(), shop: s, items: await db.items.toArray(), bills: await db.bills.toArray(), log: await db.log.toArray(), repairs: await db.repairs.toArray() };
 }
 
 // Accepts this version's backups and the first Galla's (v2) backups.
@@ -170,11 +196,14 @@ export function readBackup(d) {
     log: (d.movements || []).map(m => ({ id: m.id, ts: m.ts, itemId: m.productId, name: m.productName, type: types[m.type] || m.type, d: minus.includes(m.type) ? -m.qty : m.qty, note: m.type === 'rep' ? ('Replacement. ' + (m.note || '')).trim() : m.note || '' })),
   };
 }
-export async function restore(b) {
-  await db.transaction('rw', db.items, db.bills, db.log, db.repairs, async () => {
+// fill: only puts lost rows back. The unfinished bill and shop details live elsewhere and are still here.
+export async function restore(b, fill = false) {
+  const was = localStorage.getItem(BEHIND); if (!fill) copyIsBehind('restore');
+  try { await db.transaction('rw', db.items, db.bills, db.log, db.repairs, async () => {
     await Promise.all([db.items.clear(), db.bills.clear(), db.log.clear(), db.repairs.clear()]);
     await db.items.bulkAdd(b.items); await db.bills.bulkAdd(b.bills); await db.log.bulkAdd(b.log); await db.repairs.bulkAdd(b.repairs);
-  });
+  }); } catch (e) { if (!fill) copyIsBehind(was); throw e; }
+  if (fill) return;
   if (b.shop) saveShop({ ...b.shop, ready: true });
   localStorage.removeItem('g2.held'); clearDraft();
 }

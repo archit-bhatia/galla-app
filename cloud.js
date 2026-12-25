@@ -23,7 +23,12 @@ export async function unseal(data, key) {
   return new TextDecoder().decode(await pipe(zip, new DecompressionStream('gzip')));
 }
 
-const call = async (method, q, key, body) => fetch('/api/backup' + q, { method, body, cache: 'no-store', headers: key ? { 'x-galla-key': (await derive(key)).pass } : {} });
+// keepalive lets a copy finish after he leaves the app. Browsers allow it only for small ones.
+const call = async (method, q, key, body) => fetch('/api/backup' + q, { method, body, keepalive: body?.byteLength < 6e4, cache: 'no-store', headers: key ? { 'x-galla-key': (await derive(key)).pass } : {} });
+// What happened and when, to explain a problem later. Counts and times only: never names, items or amounts.
+export function note(e, more) {
+  try { const l = JSON.parse(LS.getItem('g2.acts') || '[]'); l.push({ t: Date.now(), e, ...more }); LS.setItem('g2.acts', JSON.stringify(l.slice(-400))); } catch {}
+}
 export const key = () => LS.getItem('g2.key');
 export const lastCopy = () => +LS.getItem('g2.copied') || 0;
 export const recoveryLink = () => `${location.origin}/#key=${key()}`;
@@ -60,12 +65,15 @@ export const settled = at => { LS.setItem('g2.copied', at); LS.removeItem('g2.di
 // Puts the spare recovery link in the store, once for each key.
 async function keepSpare(k) { if (LS.getItem('g2.spare') !== k.slice(0, 6) && (await call('PUT', '?spare', k, k)).ok) LS.setItem('g2.spare', k.slice(0, 6)); }
 
-let running = false;
+let running = false, again = false;
 // Sends a copy when something changed. Quiet on failure: the next bill or the next opening tries again.
 export async function sync(makeText, now = false) {
-  const k = key(), dirty = +LS.getItem('g2.dirty') || 0; if (!k || !dirty || running || !navigator.onLine) return false;
+  const k = key(), dirty = +LS.getItem('g2.dirty') || 0; if (!k || !dirty) return false;
+  if (running) { again ||= !!now; return false; }
+  if (!navigator.onLine) { if (now) note('offline'); return false; }
   const day = Math.floor(Date.now() / 864e5), [d, c] = (LS.getItem('g2.count') || '0:0').split(':').map(Number), used = d === day ? c : 0;
-  if (now !== true && ((!now && Date.now() - lastCopy() < EVERY) || used >= PER_DAY)) return false;   // true: he asked. 'soon': leaving the app
+  // true: he asked. 'soon': opening or leaving the app, which keeps the last 15 of the day for itself
+  if (now !== true && (used >= PER_DAY || (!now && (Date.now() - lastCopy() < EVERY || used >= PER_DAY - 15)))) return false;
   running = true;
   try {
     await keepSpare(k);
@@ -74,6 +82,7 @@ export async function sync(makeText, now = false) {
     if (!r.ok) throw new Error('copy ' + r.status);
     LS.setItem('g2.copied', Date.now()); LS.setItem('g2.count', `${day}:${used + 1}`);
     if (+LS.getItem('g2.dirty') === dirty) LS.removeItem('g2.dirty');
-    return true;
-  } catch (e) { console.warn(e.message); return false; } finally { running = false; }
+    note('backup'); return true;
+  } catch (e) { console.warn(e.message); note('backup failed', { why: /^copy \d+$/.test(e.message) ? e.message : e.name }); return false; }
+  finally { running = false; if (again) { again = false; sync(makeText, 'soon'); } }
 }

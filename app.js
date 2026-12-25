@@ -13,6 +13,7 @@ const W = {
   next: { maker: 'I sent it to the company', ready: 'It came back', done: r => r.swap ? 'It came back' : 'I gave it to the customer' },
 };
 
+const VER = 'Galla 4.6';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n = v => P.round2(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -49,10 +50,15 @@ function ask(text, yes, no = 'Go back', bad = false) {
     d.returnValue = ''; d.onclick = e => { const b = e.target.closest('button'); if (b) d.close(b.value); }; d.onclose = () => done(d.returnValue === '1'); d.showModal();
   });
 }
+const isFull = e => /quota|disk|storage full/i.test([e?.name, e?.message, e?.inner?.name, e?.inner?.message].join(' '));
+function problem(e) {
+  if (e?.name && !['Error', 'TypeError'].includes(e.name)) C.note('problem', { why: isFull(e) ? 'full' : e.name });
+  return isFull(e) ? 'The phone is full, so this was not saved. Free some space and try again.' : /^(Unknown|Abort|DatabaseClosed|OpenFailed|InvalidState)Error$/.test(e?.name) ? 'This did not work, and nothing was changed. Close Galla, open it and try again.' : e?.message || 'Something went wrong';
+}
 // One action at a time, so a double tap cannot save a bill twice.
-async function once(fn) { if (busy) return; busy = true; try { await fn(); } catch (e) { console.error(e); toast(e.message || 'Something went wrong'); } finally { busy = false; } }
+async function once(fn) { if (busy) return; busy = true; try { await fn(); } catch (e) { console.error(e); toast(problem(e)); } finally { busy = false; } }
 async function reload() { items = await D.allItems(); names = await D.customers(); open = await D.db.repairs.filter(r => r.stage !== 'done').count(); draw(); }
-async function touched() { C.changed(); await reload(); copy(); }          // call after every change to saved data
+async function touched() { C.changed(); await D.keepCopy(); await reload().catch(problem); copy(); }          // call after every change to saved data
 const nameList = () => `<datalist id="names">${names.slice(0, 200).map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
 
 /* ================= new bill (home): the items are right here, tap to add ================= */
@@ -183,8 +189,8 @@ function showBill(bill, status = '') {
   if (status) setStatus(status);
 }
 const erase = ids => once(async () => {
-  const gone = await D.eraseBills(ids); await touched(); closeSheet();
-  toast(ids.length === 1 ? 'Bill deleted' : `${ids.length} bills deleted`, () => once(async () => { await D.putBack(gone); await touched(); }), 10e3);
+  const gone = await D.eraseBills(ids); C.note('deleted', { bills: gone.bills.length }); await touched(); closeSheet();
+  toast(ids.length === 1 ? 'Bill deleted' : `${ids.length} bills deleted`, () => once(async () => { await D.putBack(gone); C.note('undo', { bills: gone.bills.length }); await touched(); }), 10e3);
 });
 async function openErase() {
   const all = await D.db.bills.toArray(), before = all.filter(b => b.ts < dayStart()), many = l => `${l.length} bill${l.length === 1 ? '' : 's'}`;
@@ -201,7 +207,7 @@ function sendMessage(bill, status) {
   openSheet('Send as text', `<label style="margin:0">Customer’s mobile number<input id="ph" type="tel" inputmode="tel" autocomplete="off" placeholder="98765 43210" value="${esc(bill.phone || '')}"></label><p class="mut">The number does not have to be saved in your phone. Leave it empty to choose someone in WhatsApp.</p>`,
     { go: () => once(async () => {
       const m = P.mobile(val('ph')); if (m === null) return toast('Check the number. It should have 10 digits.');
-      if (m && m.slice(2) !== bill.phone) { bill.phone = m.slice(2); await D.db.bills.update(bill.id, { phone: bill.phone }); C.changed(); }
+      if (m && m.slice(2) !== bill.phone) { bill.phone = m.slice(2); await D.db.bills.update(bill.id, { phone: bill.phone }); C.changed(); await D.keepCopy(); }
       openUrl(P.whatsappUrl(P.billText(bill, shop), m, android)); showBill(bill, status);
     }) }, '<button class="btn pri" data-do="go">Open WhatsApp</button>');
 }
@@ -319,8 +325,8 @@ function drawShop() {
     <h2 class="sec">Screen</h2><div class="card"><label style="margin:0">Letter size<select id="sSize">${opt(18, 'Small', s.size)}${opt(20, 'Normal', s.size)}${opt(23, 'Big', s.size)}${opt(26, 'Very big', s.size)}</select></label></div>
     ${ON.stock ? `<div class="card"><label style="margin:0">Count stock<select id="sStock">${opt('', 'No', s.stock ? 1 : '')}${opt(1, 'Yes', s.stock ? 1 : '')}</select></label><p class="mut">Bills work the same either way.</p></div>` : ''}
     ${ON.print ? `<div class="card"><label style="margin:0">Printer<select id="pKind">${opt('', 'No printer', s.printer)}${opt('classic', 'Bluetooth' + (sup.classic ? '' : ' (not on this phone)'), s.printer)}${opt('ble', 'Bluetooth LE' + (sup.ble ? '' : ' (not on this phone)'), s.printer)}${opt('rawbt', 'RawBT app', s.printer)}</select></label>
-    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.5<span id="safe"></span></p>`;
-  Promise.all([safe, navigator.storage?.estimate?.()]).then(([p, e]) => { if ($('#safe')) $('#safe').textContent = ` · storage ${p ? 'protected' : 'not protected'}${e?.quota ? ' · room ' + Math.round((e.quota - e.usage) / 1e6) + ' MB' : ''}`; }).catch(() => {});
+    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">${VER}<span id="safe"></span></p>`;
+  safe?.then(p => { if ($('#safe')) $('#safe').textContent = ` · storage ${p ? 'protected' : 'not protected'}`; });
   $('#onBill').oninput = e => { D.saveShop({ [e.target.dataset.s]: e.target.value.trim() }); C.changed(); };
   $('#onBill').onchange = () => { $('#saved').textContent = 'Saved.'; copy(); };
   $('#sSize').onchange = e => { D.saveShop({ size: +e.target.value }); size(); }; if (ON.stock) $('#sStock').onchange = e => { D.saveShop({ stock: !!e.target.value }); C.changed(); };
@@ -332,7 +338,7 @@ const size = () => { document.documentElement.style.fontSize = (shop.size || 20)
 /* ================= keeping it safe ================= */
 const copyText = async () => { const d = await D.makeBackup(); return C.isEmpty(d) ? null : JSON.stringify(d); };
 // The backup key is here but every item and bill is gone: the phone lost its stored data. Removed items stay as hidden rows, so this is never a normal state.
-const lost = async () => !!C.key() && !(await D.db.items.count()) && !(await D.db.bills.count());
+const lost = async () => { const c = await D.counts(); return D.lostSome(c) || (!c.items && !c.bills && !!(C.key() || D.secondCopy())); };
 const copy = (now = false) => C.sync(copyText, now).then(ok => { if (ok) drawBackup(); return ok; });
 function backupHtml() {
   const k = C.key(), last = C.lastCopy(), mine = D.lastBackup(), when = t => t ? `${dayName(t)}, ${clock(t)}` : 'not yet';
@@ -346,7 +352,7 @@ async function sendFile() { if (await giveFile(new File([await copyText()], `gal
 async function bringIn(data, what) {
   const bills = await D.db.bills.count();
   if (!await ask(`${what}\n${data.items.length} items and ${data.bills.length} bills.${items.length || bills ? `\n\nIt replaces the ${items.length} items and ${bills} bills on this phone.` : ''}`, 'Bring them in', 'Not now', !!(items.length || bills))) return false;
-  await D.restore(data); size(); await touched(); closeSheet(); go('bill'); toast('Everything is here'); return true;
+  await D.restore(data); C.note('restored', { items: data.items.length, bills: data.bills.length }); size(); await touched(); closeSheet(); go('bill'); toast('Everything is here'); return true;
 }
 async function join(k) {
   const f = await C.find(k);
@@ -395,8 +401,16 @@ async function notice() {
   if (first && Date.now() - Math.max(D.lastBackup(), C.key() ? C.lastCopy() : 0, first.ts) > 7 * 864e5) show('No backup for over a week.', 'Back up', 'shop', 'go');
 }
 function offerBack() {
-  openSheet('Your items are missing', '<p>This phone lost its saved items. Your online backup can bring them back.</p><p class="mut">You need the internet for this.</p>',
-    { back: () => once(() => join(C.key())) }, '<button class="btn pri" data-do="back">Bring them back</button>');
+  openSheet('Your items are missing', '<p>This phone lost some of its saved items. Your backup can bring them back.</p><p class="mut">Keep the internet on for this.</p>',
+    { back: () => once(bringBack) }, '<button class="btn pri" data-do="back">Bring them back</button>');
+}
+// Whichever is newer: the copy on this phone or the one online.
+async function bringBack() {
+  const mine = D.secondCopy(), k = C.key(); let f = null;
+  try { f = k && await C.find(k); } catch (e) { if (!mine) throw e; }
+  const at = d => Date.parse(d?.at) || 0;
+  if (mine && (!f || C.isEmpty(f.data) || at(mine) >= at(f.data))) return bringIn(mine, `Saved on this phone ${dayName(at(mine))}, ${clock(at(mine))}.`);
+  return k ? join(k) : toast('No backup was found');
 }
 async function openOlder() {
   const list = await C.copies(C.key());
@@ -431,7 +445,22 @@ if ('serviceWorker' in navigator) {
   });
 }
 const safe = navigator.storage?.persist?.().catch(() => false);     // asks Chrome never to clear this app's data by itself
-addEventListener('online', () => copy()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Date.now() - C.lastCopy() > 5 * 60e3) copy('soon'); }); setInterval(() => copy(), 5 * 60e3);
-size(); await reload(); notice(); copy();
+addEventListener('online', () => copy()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') copy('soon'); }); setInterval(() => copy(), 5 * 60e3);
+size();
+// An emptied database is filled again from the second copy before anything is shown or sent.
+async function begin() {
+  const c = await D.counts(), mine = D.secondCopy(); let filled = false;
+  if (!c.items && !c.bills && mine) {
+    C.note('lost', { items: mine.items.length, bills: mine.bills.length, behind: D.isBehind() });
+    if (!D.isBehind()) try { await D.restore(mine, true); filled = true; C.changed(); C.note('filled', await D.counts()); } catch (e) { problem(e); }
+  }
+  await reload(); if (!filled) await D.keepCopy();
+  D.counts().then(async c => C.note('open', { v: VER, ...c, safe: await safe })).catch(() => {});
+  if (filled) toast('Your items were missing. Galla has put them back.');
+}
+try { await begin(); } catch (e) {                    // nothing is changed or sent when the saved items cannot be opened
+  problem(e); openSheet('Galla could not open your items', '<p>They may still be on this phone. Please do not uninstall Galla or clear Chrome.</p><p>If the phone is full, free some space. Then try again.</p>', { retry: () => location.reload() }, '<button class="btn pri" data-do="retry">Try again</button>'); throw e;
+}
+notice(); copy('soon');
 if (/^#key=/.test(location.hash)) linkOpened(); else if (await lost()) offerBack(); else if (!shop.ready && !items.length && !(await D.db.bills.count())) await welcome();
 C.status().then(s => { online = s; drawBackup(); notice(); });

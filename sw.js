@@ -1,12 +1,12 @@
 // Works offline. Run `node tools/release.mjs` before every release: it writes VERSION and the fingerprints below.
-const VERSION = 'galla4-7';
+const VERSION = 'galla4-8';
 const FILES = {
   "./": "ddc36e5f4517dde6549265ff4ba92cdc",
   "style.css": "b554598e4ca585118fd7766569d92b24",
-  "app.js": "e4306fcbde09f91d515380edb713f7d7",
-  "db.js": "05954d18375d061526f32aa963d8bee3",
+  "app.js": "54e8c3dc14b1715e83472d32bb9947d2",
+  "db.js": "02f203626cd7f380ab0d4d952e996556",
   "print.js": "57ba96f09edcfde956d2e0790823d61b",
-  "cloud.js": "1145903788819a97bf9991901f0f38cf",
+  "cloud.js": "4c7384e613ea60e970cd767c6f2b67c4",
   "dexie.min.js": "67246e0d7a764182cf4450728cdf2fcb",
   "manifest.json": "acae0c21148c511914e0cf88647dabf4",
   "icons/icon-192.png": "9b230f6d045e29036bddbcaee3c5fc9a",
