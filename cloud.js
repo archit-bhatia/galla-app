@@ -32,7 +32,10 @@ export function note(e, more) {
 export const key = () => LS.getItem('g2.key');
 export const lastCopy = () => +LS.getItem('g2.copied') || 0;
 export const recoveryLink = () => `${location.origin}/#key=${key()}`;
-export const changed = () => LS.setItem('g2.dirty', Date.now());
+// rev goes into both copies, so they can be compared by their last change and not by when they were made
+export const changed = () => { const t = Date.now(); LS.setItem('g2.dirty', t); LS.setItem('g2.rev', t); };
+const today = () => Math.floor(Date.now() / 864e5);
+export const putBackToday = () => LS.setItem('g2.back', today());   // for the rest of this day copies use a second slot, so the day's earlier copy stays
 const device = () => { let d = LS.getItem('g2.device'); if (!d) LS.setItem('g2.device', d = newKey().slice(0, 12).toLowerCase()); return d; };
 
 // 'off' until a store exists, 'free' when nobody owns it yet, 'taken' when a key is needed
@@ -71,14 +74,14 @@ export async function sync(makeText, now = false) {
   const k = key(), dirty = +LS.getItem('g2.dirty') || 0; if (!k || !dirty) return false;
   if (running) { again ||= !!now; return false; }
   if (!navigator.onLine) { if (now) note('offline'); return false; }
-  const day = Math.floor(Date.now() / 864e5), [d, c] = (LS.getItem('g2.count') || '0:0').split(':').map(Number), used = d === day ? c : 0;
+  const day = today(), slot = day % 31 + (+LS.getItem('g2.back') === day ? 31 : 0), [d, c] = (LS.getItem('g2.count') || '0:0').split(':').map(Number), used = d === day ? c : 0;
   // true: he asked. 'soon': opening or leaving the app, which keeps the last 15 of the day for itself
   if (now !== true && (used >= PER_DAY || (!now && (Date.now() - lastCopy() < EVERY || used >= PER_DAY - 15)))) return false;
   running = true;
   try {
     await keepSpare(k);
     const text = await makeText(); if (!text) return false;       // an empty shop never replaces a copy
-    const r = await call('PUT', `?name=${device()}/${String(day % 31).padStart(2, '0')}`, k, await seal(text, k));
+    const r = await call('PUT', `?name=${device()}/${String(slot).padStart(2, '0')}`, k, await seal(text, k));
     if (!r.ok) throw new Error('copy ' + r.status);
     LS.setItem('g2.copied', Date.now()); LS.setItem('g2.count', `${day}:${used + 1}`);
     if (+LS.getItem('g2.dirty') === dirty) LS.removeItem('g2.dirty');

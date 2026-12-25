@@ -177,7 +177,7 @@ export async function keepCopy() {
 export async function makeBackup() {
   const { printer, ...s } = shop;
   let acts = []; try { acts = JSON.parse(localStorage.getItem('g2.acts') || '[]'); } catch {}
-  return { app: 'galla', v: 5, acts, at: new Date().toISOString(), shop: s, items: await db.items.toArray(), bills: await db.bills.toArray(), log: await db.log.toArray(), repairs: await db.repairs.toArray() };
+  return { app: 'galla', v: 5, rev: +localStorage.getItem('g2.rev') || 0, acts, at: new Date().toISOString(), shop: s, items: await db.items.toArray(), bills: await db.bills.toArray(), log: await db.log.toArray(), repairs: await db.repairs.toArray() };
 }
 
 // Accepts this version's backups and the first Galla's (v2) backups.

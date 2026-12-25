@@ -33,7 +33,7 @@ node --test tests/*.test.mjs
 - A bill never depends on stock. Counting is off until switched on, and an uncounted item's stock is `null`.
 - Stock changes only inside a transaction that also writes a log entry.
 - Deleting a bill removes it and its log entries for good. It does not move stock. Older daily online copies keep it until their slot is written again, about a month later.
-- After every change a second copy goes to localStorage, and an emptied database is filled from it at the next opening. Bills deleted on purpose are not in it. `g2.behind` marks a copy that may be old, and that one is used only after asking.
+- After every change a second copy goes to localStorage, and an emptied database is filled from it at the next opening. Bills deleted on purpose are not in it. `g2.behind` marks a copy that may be old, and that one is used only after asking. The app also asks when the online copy has later changes (`rev`). After any restore, that day's copies use a second slot (31 higher), so the earlier one is kept.
 - `g2.acts` records openings, deletions, restores, backups and problems, with counts and times only. It travels in the online copy.
 - A phone can lose its database and keep its backup key. The app then offers to restore, never sends an empty copy, and restoring skips empty copies.
 - A bill is saved before it is shared or printed. A failed print is never resent on its own.

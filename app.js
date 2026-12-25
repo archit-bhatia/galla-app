@@ -328,7 +328,7 @@ function drawShop() {
     ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">${VER}<span id="safe"></span></p>`;
   safe?.then(p => { if ($('#safe')) $('#safe').textContent = ` · storage ${p ? 'protected' : 'not protected'}`; });
   $('#onBill').oninput = e => { D.saveShop({ [e.target.dataset.s]: e.target.value.trim() }); C.changed(); };
-  $('#onBill').onchange = () => { $('#saved').textContent = 'Saved.'; copy(); };
+  $('#onBill').onchange = () => { $('#saved').textContent = 'Saved.'; D.keepCopy(); copy(); };
   $('#sSize').onchange = e => { D.saveShop({ size: +e.target.value }); size(); }; if (ON.stock) $('#sStock').onchange = e => { D.saveShop({ stock: !!e.target.value }); C.changed(); };
   if (ON.print) $('#pKind').onchange = async e => { await P.forgetPrinter(); D.saveShop({ printer: e.target.value }); drawShop(); };
   if (printer()) { $('#pPaper').onchange = e => D.saveShop({ paper: +e.target.value }); $('#pAuto').onchange = e => D.saveShop({ autoPrint: !!e.target.value }); }
@@ -352,7 +352,7 @@ async function sendFile() { if (await giveFile(new File([await copyText()], `gal
 async function bringIn(data, what) {
   const bills = await D.db.bills.count();
   if (!await ask(`${what}\n${data.items.length} items and ${data.bills.length} bills.${items.length || bills ? `\n\nIt replaces the ${items.length} items and ${bills} bills on this phone.` : ''}`, 'Bring them in', 'Not now', !!(items.length || bills))) return false;
-  await D.restore(data); C.note('restored', { items: data.items.length, bills: data.bills.length }); size(); await touched(); closeSheet(); go('bill'); toast('Everything is here'); return true;
+  await D.restore(data); C.putBackToday(); C.note('restored', { items: data.items.length, bills: data.bills.length }); size(); await touched(); closeSheet(); go('bill'); toast('Everything is here'); return true;
 }
 async function join(k) {
   const f = await C.find(k);
@@ -383,7 +383,7 @@ const actions = {
   test: () => once(() => print(TEST())), testPick: () => once(() => print(TEST(), true)), file: () => once(sendFile), restore: () => $('#file').click(),
   on: () => once(async () => { await C.turnOn(); const ok = await copy(true); drawBackup(); notice(); toast(ok ? 'Backup is on. Now send the recovery link.' : 'It is on. The first backup will go when the internet is back.'); }),
   older: () => once(openOlder),
-  now: () => once(async () => { if (await lost()) return offerBack(); C.changed(); toast(await copy(true) ? 'Backed up' : 'Could not back up now. Check the internet.'); }),
+  now: () => once(async () => { if (await lost()) return offerBack(); C.changed(); await D.keepCopy(); toast(await copy(true) ? 'Backed up' : 'Could not back up now. Check the internet.'); }),
   link: () => once(async () => { const text = `Galla recovery link. Keep it private: it opens the shop’s backup on a new phone.\n${C.recoveryLink()}`; if (navigator.share) try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') throw e; } else { await navigator.clipboard.writeText(text); toast('Link copied'); } }),
   join: () => once(async () => { const k = C.cleanKey(val('kIn').split('key=').pop()); if (!k) return toast('This is not a recovery link'); await join(k); }),
   update: () => switchOver(), oldData: () => once(async () => { if (await bringIn(await D.oldGallaData(), 'The older Galla on this phone has')) notice(); }),
@@ -404,12 +404,14 @@ function offerBack() {
   openSheet('Your items are missing', '<p>This phone lost some of its saved items. Your backup can bring them back.</p><p class="mut">Keep the internet on for this.</p>',
     { back: () => once(bringBack) }, '<button class="btn pri" data-do="back">Bring them back</button>');
 }
+const at = d => Date.parse(d?.at) || 0, newer = (a, b) => a.rev && b.rev ? a.rev > b.rev : at(a) > at(b);
+// True when the online copy is known to have later changes. Waits a few seconds at most, and no internet means no.
+const onlineIsNewer = mine => !C.key() || !navigator.onLine ? false : Promise.race([C.find(C.key()).then(f => !!f && !C.isEmpty(f.data) && newer(f.data, mine)).catch(() => false), new Promise(r => setTimeout(r, 5000, false))]);
 // Whichever is newer: the copy on this phone or the one online.
 async function bringBack() {
   const mine = D.secondCopy(), k = C.key(); let f = null;
   try { f = k && await C.find(k); } catch (e) { if (!mine) throw e; }
-  const at = d => Date.parse(d?.at) || 0;
-  if (mine && (!f || C.isEmpty(f.data) || at(mine) >= at(f.data))) return bringIn(mine, `Saved on this phone ${dayName(at(mine))}, ${clock(at(mine))}.`);
+  if (mine && (!f || C.isEmpty(f.data) || !newer(f.data, mine))) return bringIn(mine, `Saved on this phone ${dayName(at(mine))}, ${clock(at(mine))}.`);
   return k ? join(k) : toast('No backup was found');
 }
 async function openOlder() {
@@ -452,7 +454,7 @@ async function begin() {
   const c = await D.counts(), mine = D.secondCopy(); let filled = false;
   if (!c.items && !c.bills && mine) {
     C.note('lost', { items: mine.items.length, bills: mine.bills.length, behind: D.isBehind() });
-    if (!D.isBehind()) try { await D.restore(mine, true); filled = true; C.changed(); C.note('filled', await D.counts()); } catch (e) { problem(e); }
+    if (!D.isBehind() && !await onlineIsNewer(mine)) try { await D.restore(mine, true); filled = true; C.putBackToday(); C.changed(); C.note('filled', await D.counts()); } catch (e) { problem(e); }
   }
   await reload(); if (!filled) await D.keepCopy();
   D.counts().then(async c => C.note('open', { v: VER, ...c, safe: await safe })).catch(() => {});
