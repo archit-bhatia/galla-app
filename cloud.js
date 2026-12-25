@@ -30,12 +30,22 @@ export function note(e, more) {
   try { const l = JSON.parse(LS.getItem('g2.acts') || '[]'); l.push({ t: Date.now(), e, ...more }); LS.setItem('g2.acts', JSON.stringify(l.slice(-400))); } catch {}
 }
 export const key = () => LS.getItem('g2.key');
+export const waiting = () => !!LS.getItem('g2.dirty');
 export const lastCopy = () => +LS.getItem('g2.copied') || 0;
 export const recoveryLink = () => `${location.origin}/#key=${key()}`;
 // rev goes into both copies, so they can be compared by their last change and not by when they were made
 export const changed = () => { const t = Date.now(); LS.setItem('g2.dirty', t); LS.setItem('g2.rev', t); };
 const today = () => Math.floor(Date.now() / 864e5);
-export const putBackToday = () => LS.setItem('g2.back', today());   // for the rest of this day copies use a second slot, so the day's earlier copy stays
+export const startNewPart = () => LS.setItem('g2.back', 1);
+// A day has up to 10 online copies. A new one starts every two hours, after a restore, and whenever items are fewer, half the bills
+// are gone or the data looks damaged. So what was there before such a change always stays. The last three are kept for those events.
+function place(d, day) {
+  let p = null; try { p = JSON.parse(LS.getItem('g2.part')); } catch {}
+  const now = Date.now(), c = { items: d.items.length, bills: d.bills.length, sound: isSound(d) }, next = max => ({ day, n: Math.min(p.n + 1, max), t: now, ...c });
+  if (p?.day !== day) return { day, n: p ? 0 : 1, t: now, ...c };
+  if (LS.getItem('g2.back') || c.items < p.items || c.bills * 2 < p.bills || (p.sound && !c.sound)) return next(9);
+  return now - p.t > 2 * 3600e3 && p.n < 6 ? next(6) : { ...p, ...c };
+}
 const device = () => { let d = LS.getItem('g2.device'); if (!d) LS.setItem('g2.device', d = newKey().slice(0, 12).toLowerCase()); return d; };
 
 // 'off' until a store exists, 'free' when nobody owns it yet, 'taken' when a key is needed
@@ -53,14 +63,25 @@ export async function copies(k) {
 }
 export async function open(k, c) {
   const f = await call('GET', '?name=' + encodeURIComponent(c.name), k); if (!f.ok) throw new Error('Could not download the backup.');
-  return { at: c.at, data: JSON.parse(await unseal(await f.arrayBuffer(), k)) };
+  const raw = await f.arrayBuffer();
+  try { return { at: c.at, data: JSON.parse(await unseal(raw, k)) }; } catch { throw Object.assign(new Error('This backup is damaged. Choose another one.'), { damaged: true }); }
 }
 export const isEmpty = d => !(d.items || d.products || []).length && !(d.bills || []).length;
-// The newest copy that has something in it: a phone that lost its data may have sent an empty one after the good one.
+const num = Number.isFinite;
+// Every item and bill has what it needs. Data that fails this never replaces a good copy.
+export const isSound = d => Array.isArray(d?.items) && Array.isArray(d.bills) && new Set(d.items.map(i => i?.id)).size === d.items.length
+  && d.items.every(i => i && num(i.id) && typeof i.name === 'string' && i.name.trim() && num(i.price) && i.price >= 0)
+  && d.bills.every(b => b && num(b.id) && num(b.ts) && num(b.total) && Array.isArray(b.lines) && b.lines.every(l => l && typeof l.name === 'string' && num(l.price) && num(l.qty)));
+// The newest good copy. Damaged and empty ones are passed over; the next best is used only if nothing is good.
 export async function find(k) {
-  let first = null;
-  for (const c of await copies(k)) { const f = await open(k, c); if (!isEmpty(f.data)) return f; first ||= f; }
-  return first;
+  let next = null, bad = null;
+  for (const c of await copies(k)) {
+    let f; try { f = await open(k, c); } catch (e) { if (!e.damaged) throw e; bad ||= e; continue; }
+    if (!isEmpty(f.data) && isSound(f.data)) return f;
+    if (!next || (isEmpty(next.data) && !isEmpty(f.data))) next = f;
+  }
+  if (!next && bad) throw bad;
+  return next;
 }
 export const useKey = k => { LS.setItem('g2.key', k); };
 
@@ -74,15 +95,21 @@ export async function sync(makeText, now = false) {
   const k = key(), dirty = +LS.getItem('g2.dirty') || 0; if (!k || !dirty) return false;
   if (running) { again ||= !!now; return false; }
   if (!navigator.onLine) { if (now) note('offline'); return false; }
-  const day = today(), slot = day % 31 + (+LS.getItem('g2.back') === day ? 31 : 0), [d, c] = (LS.getItem('g2.count') || '0:0').split(':').map(Number), used = d === day ? c : 0;
+  const day = today(), [d, c] = (LS.getItem('g2.count') || '0:0').split(':').map(Number), used = d === day ? c : 0;
   // true: he asked. 'soon': opening or leaving the app, which keeps the last 15 of the day for itself
   if (now !== true && (used >= PER_DAY || (!now && (Date.now() - lastCopy() < EVERY || used >= PER_DAY - 15)))) return false;
   running = true;
   try {
     await keepSpare(k);
     const text = await makeText(); if (!text) return false;       // an empty shop never replaces a copy
-    const r = await call('PUT', `?name=${device()}/${String(slot).padStart(2, '0')}`, k, await seal(text, k));
+    const body = await seal(text, k), part = place(JSON.parse(text), day);
+    if (await unseal(body, k) !== text) throw new Error('copy 0');                      // never send what cannot be opened again
+    let r; for (;; part.n++) {                                                         // 409: the server is keeping an older copy there
+      r = await call('PUT', `?name=${device()}/${String(day % 31).padStart(2, '0')}${part.n || ''}`, k, body);
+      if (r.status !== 409 || part.n >= 9) break;
+    }
     if (!r.ok) throw new Error('copy ' + r.status);
+    LS.setItem('g2.part', JSON.stringify(part)); LS.removeItem('g2.back');
     LS.setItem('g2.copied', Date.now()); LS.setItem('g2.count', `${day}:${used + 1}`);
     if (+LS.getItem('g2.dirty') === dirty) LS.removeItem('g2.dirty');
     note('backup'); return true;

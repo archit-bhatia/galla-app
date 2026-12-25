@@ -1,6 +1,7 @@
 // All stored data. Every change to stock goes through a transaction that also writes a log entry.
 // An item's stock is null until someone counts it. Bills never need a count, and never create one.
 import { round2, billTotals } from './print.js';
+import { isSound } from './cloud.js';
 
 const Dexie = globalThis.Dexie;
 export const db = new Dexie('galla2');
@@ -29,7 +30,8 @@ export const lastBackup = () => +localStorage.getItem('g2.backup') || 0;
 export const markBackup = () => localStorage.setItem('g2.backup', Date.now());
 
 /* ---------- items ---------- */
-export const allItems = async () => (await db.items.toArray()).filter(i => !i.hidden)
+// A damaged row must not stop the rest from opening.
+export const allItems = async () => (await db.items.toArray()).filter(i => !i.hidden).map(i => typeof i.name === 'string' && i.name ? i : { ...i, name: '(no name)' })
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' }));
 
 export function addItem({ name, price, cost = 0, stock = null, low = 5 }) {
@@ -161,10 +163,14 @@ export function secondCopy() {
 export const counts = async () => ({ items: await db.items.count(), bills: await db.bills.count() });
 // Item rows are only ever hidden, never deleted. Fewer rows than the copy has means the database lost some, so the copy is kept.
 export const lostSome = c => localStorage.getItem(BEHIND) !== 'restore' && c.items < (secondCopy()?.items.length || 0);
+// What was on the phone just before a backup replaced it.
+export function keepBefore(d) { try { const t = JSON.stringify(d); t.length < 1e6 ? localStorage.setItem('g2.before', t) : localStorage.removeItem('g2.before'); } catch {} }
+export function before() { try { return readBackup(JSON.parse(localStorage.getItem('g2.before'))); } catch { return null; } }
 export async function keepCopy() {
   try {
     const { acts, ...d } = await makeBackup(), c = { items: d.items.length, bills: d.bills.length };
     if ((!c.items && !c.bills) || lostSome(c)) return false;
+    const was = isSound(d) ? null : secondCopy(); if (was && isSound(was)) throw new Error('not sound');   // damaged data never replaces a good copy
     for (const x of [d, { ...d, log: [] }]) {
       const text = JSON.stringify(x); if (text.length > ROOM) continue;
       try { localStorage.setItem(COPY, text); copyIsBehind(''); return true; } catch {}

@@ -3,10 +3,10 @@ const VERSION = 'galla4-8';
 const FILES = {
   "./": "ddc36e5f4517dde6549265ff4ba92cdc",
   "style.css": "b554598e4ca585118fd7766569d92b24",
-  "app.js": "aef0e5826c6dd6f6be02c748630c0efb",
-  "db.js": "dbd13c93313d0667cf8a4c199286d11d",
+  "app.js": "c0f48207ed3a89564b7558d0da9c3453",
+  "db.js": "f9ec6d8b9b4e149fd003b67bed997fa0",
   "print.js": "57ba96f09edcfde956d2e0790823d61b",
-  "cloud.js": "bbac2d09dd2e865c5434f9348cb08609",
+  "cloud.js": "10c04484c73489484e320f9bcea6807f",
   "dexie.min.js": "67246e0d7a764182cf4450728cdf2fcb",
   "manifest.json": "acae0c21148c511914e0cf88647dabf4",
   "icons/icon-192.png": "9b230f6d045e29036bddbcaee3c5fc9a",

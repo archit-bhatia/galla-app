@@ -351,8 +351,9 @@ const drawBackup = () => { const b = $('#bk'); if (b) b.innerHTML = backupHtml()
 async function sendFile() { if (await giveFile(new File([await copyText()], `galla-backup-${new Date().toLocaleDateString('en-CA')}.txt`, { type: 'text/plain' }))) { D.markBackup(); drawBackup(); notice(); } }  // .txt: Android does not share .json from web pages
 async function bringIn(data, what) {
   const bills = await D.db.bills.count();
-  if (!await ask(`${what}\n${data.items.length} items and ${data.bills.length} bills.${items.length || bills ? `\n\nIt replaces the ${items.length} items and ${bills} bills on this phone.` : ''}`, 'Bring them in', 'Not now', !!(items.length || bills))) return false;
-  await D.restore(data); C.putBackToday(); C.note('restored', { items: data.items.length, bills: data.bills.length }); size(); await touched(); closeSheet(); go('bill'); toast('Everything is here'); return true;
+  if (!await ask(`${what}\n${data.items.length} items and ${data.bills.length} bills.${C.isSound(data) ? '' : '\n\nSome of it looks damaged. An older backup may be better.'}${items.length || bills ? `\n\nIt replaces the ${items.length} items and ${bills} bills on this phone.` : ''}`, 'Bring them in', 'Not now', !!(items.length || bills))) return false;
+  let was = null; if (items.length || bills) { await copy(true); was = await D.makeBackup(); D.keepBefore(was); }      // what is here now can be brought back
+  await D.restore(data); C.startNewPart(); C.note('restored', { items: data.items.length, bills: data.bills.length }); size(); await touched(); closeSheet(); go('bill'); toast('Everything is here', was && (() => once(async () => { await D.restore(D.readBackup(was)); C.startNewPart(); C.note('undo restore'); await touched(); }))); return true;
 }
 async function join(k) {
   const f = await C.find(k);
@@ -382,7 +383,7 @@ const actions = {
   fixAdd: addFix, next: id => step(id), fixMore, newItem: () => screen() === 'bill' ? openItem(null, query, true) : openItem(), item: openItem, many: openMany,
   test: () => once(() => print(TEST())), testPick: () => once(() => print(TEST(), true)), file: () => once(sendFile), restore: () => $('#file').click(),
   on: () => once(async () => { await C.turnOn(); const ok = await copy(true); drawBackup(); notice(); toast(ok ? 'Backup is on. Now send the recovery link.' : 'It is on. The first backup will go when the internet is back.'); }),
-  older: () => once(openOlder),
+  older: () => once(() => openOlder()),
   now: () => once(async () => { if (await lost()) return offerBack(); C.changed(); await D.keepCopy(); toast(await copy(true) ? 'Backed up' : 'Could not back up now. Check the internet.'); }),
   link: () => once(async () => { const text = `Galla recovery link. Keep it private: it opens the shop’s backup on a new phone.\n${C.recoveryLink()}`; if (navigator.share) try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') throw e; } else { await navigator.clipboard.writeText(text); toast('Link copied'); } }),
   join: () => once(async () => { const k = C.cleanKey(val('kIn').split('key=').pop()); if (!k) return toast('This is not a recovery link'); await join(k); }),
@@ -398,10 +399,11 @@ async function notice() {
   const el = $('#notice'), first = await D.db.bills.orderBy('ts').first(), show = (t, l, a, attr = 'do') => { el.hidden = false; el.innerHTML = `<span class="grow">${t}</span><button class="btn auto" data-${attr}="${a}">${l}</button>`; };
   el.hidden = true; if (waiting) return show('A better Galla is ready.', 'Update', 'update');
   if (first && !C.key() && online === 'free') return show('Bills are only on this phone.', 'Turn on backup', 'shop', 'go');
+  if (C.key() && C.waiting() && Date.now() - C.lastCopy() > 2 * 864e5) return show('No online backup for 2 days.', 'Back up', 'shop', 'go');
   if (first && Date.now() - Math.max(D.lastBackup(), C.key() ? C.lastCopy() : 0, first.ts) > 7 * 864e5) show('No backup for over a week.', 'Back up', 'shop', 'go');
 }
-function offerBack() {
-  openSheet('Your items are missing', '<p>This phone lost some of its saved items. Your backup can bring them back.</p><p class="mut">Keep the internet on for this.</p>',
+function offerBack(damaged) {
+  openSheet(damaged ? 'Some items look damaged' : 'Your items are missing', `<p>${damaged ? 'Some saved items or bills on this phone cannot be read properly.' : 'This phone lost some of its saved items.'} Your backup can bring them back.</p><p class="mut">Keep the internet on for this.</p>`,
     { back: () => once(bringBack) }, '<button class="btn pri" data-do="back">Bring them back</button>');
 }
 const at = d => Date.parse(d?.at) || 0, newer = (a, b) => a.rev && b.rev ? a.rev > b.rev : at(a) > at(b);
@@ -414,10 +416,15 @@ async function bringBack() {
   if (mine && (!f || C.isEmpty(f.data) || !newer(f.data, mine))) return bringIn(mine, `Saved on this phone ${dayName(at(mine))}, ${clock(at(mine))}.`);
   return k ? join(k) : toast('No backup was found');
 }
-async function openOlder() {
-  const list = await C.copies(C.key());
-  openSheet('Older backups', `<p class="mut">Choose a day. You will see what is in it before anything changes.</p><div class="acts">${list.map((c, i) => `<button class="btn" data-do="pick" data-i="${i}">${dayName(c.at)}, ${clock(c.at)}</button>`).join('')}</div>`,
-    { pick: (_, b) => once(async () => { const f = await C.open(C.key(), list[+b.dataset.i]); if (C.isEmpty(f.data)) return toast('This backup is empty'); await bringIn(D.readBackup(f.data), `Backup from ${dayName(f.at)}, ${clock(f.at)}.`); }) });
+async function openOlder(show = 30) {
+  const mine = D.secondCopy(), was = D.before(), local = (d, t) => d ? [{ t: `${t}: ${dayName(at(d))}, ${clock(at(d))}`, d }] : [];
+  let list = [], off = ''; try { list = await C.copies(C.key()); } catch (e) { off = e.message; if (!mine && !was) throw e; }
+  const all = [...local(mine, 'On this phone'), ...local(was, 'Before the last restore'), ...list.map(c => ({ t: `${dayName(c.at)}, ${clock(c.at)}`, c }))];
+  openSheet('Older backups', `<p class="mut">Choose one. You will see what is in it before anything changes.${off ? ' ' + esc(off) : ''}</p><div class="acts">${all.slice(0, show).map((x, i) => `<button class="btn" data-do="pick" data-i="${i}">${x.t}</button>`).join('')}${all.length > show ? '<button class="link" data-do="more">Show more</button>' : ''}</div>`,
+    { more: () => once(() => openOlder(show + 60)), pick: (_, b) => once(async () => {
+      const x = all[+b.dataset.i], raw = x.d || (await C.open(C.key(), x.c)).data; if (C.isEmpty(raw)) return toast('This backup is empty');
+      const d = D.readBackup(raw); if (!d) return toast('This backup is damaged. Choose another one.'); await bringIn(d, `Backup from ${x.t}.`);
+    }) });
 }
 async function welcome() {
   const old = await D.oldGallaData().catch(() => null);
@@ -454,7 +461,7 @@ async function begin() {
   const c = await D.counts(), mine = D.secondCopy(); let filled = false;
   if (!c.items && !c.bills && mine) {
     C.note('lost', { items: mine.items.length, bills: mine.bills.length, behind: D.isBehind() });
-    if (!D.isBehind() && !await onlineIsNewer(mine)) try { await D.restore(mine, true); filled = true; C.putBackToday(); C.changed(); C.note('filled', await D.counts()); } catch (e) { problem(e); }
+    if (!D.isBehind() && !await onlineIsNewer(mine)) try { await D.restore(mine, true); filled = true; C.startNewPart(); C.changed(); C.note('filled', await D.counts()); } catch (e) { problem(e); }
   }
   await reload(); if (!filled) await D.keepCopy();
   D.counts().then(async c => C.note('open', { v: VER, ...c, safe: await safe })).catch(() => {});
@@ -464,5 +471,5 @@ try { await begin(); } catch (e) {                    // nothing is changed or s
   problem(e); openSheet('Galla could not open your items', '<p>They may still be on this phone. Please do not uninstall Galla or clear Chrome.</p><p>If the phone is full, free some space. Then try again.</p>', { retry: () => location.reload() }, '<button class="btn pri" data-do="retry">Try again</button>'); throw e;
 }
 notice(); copy('soon');
-if (/^#key=/.test(location.hash)) linkOpened(); else if (await lost()) offerBack(); else if (!shop.ready && !items.length && !(await D.db.bills.count())) await welcome();
+if (/^#key=/.test(location.hash)) linkOpened(); else if (await lost()) offerBack(); else if (!C.isSound(await D.makeBackup())) { C.note('damaged'); offerBack(true); } else if (!shop.ready && !items.length && !(await D.db.bills.count())) await welcome();
 C.status().then(s => { online = s; drawBackup(); notice(); });
