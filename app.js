@@ -319,7 +319,8 @@ function drawShop() {
     <h2 class="sec">Screen</h2><div class="card"><label style="margin:0">Letter size<select id="sSize">${opt(18, 'Small', s.size)}${opt(20, 'Normal', s.size)}${opt(23, 'Big', s.size)}${opt(26, 'Very big', s.size)}</select></label></div>
     ${ON.stock ? `<div class="card"><label style="margin:0">Count stock<select id="sStock">${opt('', 'No', s.stock ? 1 : '')}${opt(1, 'Yes', s.stock ? 1 : '')}</select></label><p class="mut">Bills work the same either way.</p></div>` : ''}
     ${ON.print ? `<div class="card"><label style="margin:0">Printer<select id="pKind">${opt('', 'No printer', s.printer)}${opt('classic', 'Bluetooth' + (sup.classic ? '' : ' (not on this phone)'), s.printer)}${opt('ble', 'Bluetooth LE' + (sup.ble ? '' : ' (not on this phone)'), s.printer)}${opt('rawbt', 'RawBT app', s.printer)}</select></label>
-    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.4</p>`;
+    ${s.printer ? `<p class="mut">${{ classic: 'Pair the printer in the phone’s Bluetooth settings first. Then tap Test print and choose it.', ble: 'Turn the printer on, tap Test print and choose it.', rawbt: 'Install RawBT from the Play Store and set up the printer there first.' }[s.printer]}</p><div class="two"><label>Paper<select id="pPaper">${opt(58, '58 mm', s.paper)}${opt(80, '80 mm', s.paper)}</select></label><label>After saving<select id="pAuto">${opt(1, 'Print', s.autoPrint ? 1 : '')}${opt('', 'Do not print', s.autoPrint ? 1 : '')}</select></label></div><div id="st" style="margin-top:.7rem"></div><div class="two"><button class="btn pri" data-do="test">Test print</button><button class="btn" data-do="testPick" ${s.printer === 'rawbt' ? 'disabled' : ''}>Other printer</button></div>` : ''}</div>` : ''}<p class="mut" style="text-align:center">Galla 4.5<span id="safe"></span></p>`;
+  Promise.all([safe, navigator.storage?.estimate?.()]).then(([p, e]) => { if ($('#safe')) $('#safe').textContent = ` · storage ${p ? 'protected' : 'not protected'}${e?.quota ? ' · room ' + Math.round((e.quota - e.usage) / 1e6) + ' MB' : ''}`; }).catch(() => {});
   $('#onBill').oninput = e => { D.saveShop({ [e.target.dataset.s]: e.target.value.trim() }); C.changed(); };
   $('#onBill').onchange = () => { $('#saved').textContent = 'Saved.'; copy(); };
   $('#sSize').onchange = e => { D.saveShop({ size: +e.target.value }); size(); }; if (ON.stock) $('#sStock').onchange = e => { D.saveShop({ stock: !!e.target.value }); C.changed(); };
@@ -329,11 +330,13 @@ function drawShop() {
 const size = () => { document.documentElement.style.fontSize = (shop.size || 20) * .9 + 'px'; };
 
 /* ================= keeping it safe ================= */
-const copyText = async () => JSON.stringify(await D.makeBackup());
+const copyText = async () => { const d = await D.makeBackup(); return C.isEmpty(d) ? null : JSON.stringify(d); };
+// The backup key is here but every item and bill is gone: the phone lost its stored data. Removed items stay as hidden rows, so this is never a normal state.
+const lost = async () => !!C.key() && !(await D.db.items.count()) && !(await D.db.bills.count());
 const copy = (now = false) => C.sync(copyText, now).then(ok => { if (ok) drawBackup(); return ok; });
 function backupHtml() {
   const k = C.key(), last = C.lastCopy(), mine = D.lastBackup(), when = t => t ? `${dayName(t)}, ${clock(t)}` : 'not yet';
-  return `${k ? `<div class="card"><b>Online backup is on</b><p>Bills and items are backed up by themselves and kept private.</p><p class="mut">Last backup: ${when(last)}</p><div class="acts two"><button class="btn pri" data-do="now">Back up now</button><button class="btn" data-do="link">Send recovery link</button></div><p class="mut">The recovery link works like a password. If this phone is lost, the link brings the shop back. Send it only to someone you trust.</p></div>`
+  return `${k ? `<div class="card"><b>Online backup is on</b><p>Bills and items are backed up by themselves and kept private.</p><p class="mut">Last backup: ${when(last)}</p><div class="acts two"><button class="btn pri" data-do="now">Back up now</button><button class="btn" data-do="link">Send recovery link</button></div><p class="mut">The recovery link works like a password. If this phone is lost, the link brings the shop back. Send it only to someone you trust.</p><button class="link" data-do="older">Older backups</button></div>`
     : online === 'free' ? '<div class="card"><b>Online backup is off</b><p>Turn it on, and a lost phone does not lose the shop. It is kept private.</p><div class="acts"><button class="btn pri" data-do="on">Turn on</button></div></div>'
     : online === 'taken' ? '<div class="card"><b>Bring your shop to this phone</b><p>Open the recovery link on this phone, or paste it here.</p><label>Recovery link<input id="kIn" autocomplete="off"></label><div class="acts"><button class="btn pri" data-do="join">Bring it in</button></div></div>' : ''}
     ${!ON.extras && (k || online === 'free') ? '' : `<div class="card"><b>Backup as a file</b><p class="mut">Send it to Google Drive or WhatsApp. Last file: ${when(mine)}</p><div class="acts two"><button class="btn ${k || online === 'free' ? '' : 'pri'}" data-do="file">Send a file</button><button class="btn" data-do="restore">Open a file</button></div></div>`}`;
@@ -373,7 +376,8 @@ const actions = {
   fixAdd: addFix, next: id => step(id), fixMore, newItem: () => screen() === 'bill' ? openItem(null, query, true) : openItem(), item: openItem, many: openMany,
   test: () => once(() => print(TEST())), testPick: () => once(() => print(TEST(), true)), file: () => once(sendFile), restore: () => $('#file').click(),
   on: () => once(async () => { await C.turnOn(); const ok = await copy(true); drawBackup(); notice(); toast(ok ? 'Backup is on. Now send the recovery link.' : 'It is on. The first backup will go when the internet is back.'); }),
-  now: () => once(async () => { C.changed(); toast(await copy(true) ? 'Backed up' : 'Could not back up now. Check the internet.'); }),
+  older: () => once(openOlder),
+  now: () => once(async () => { if (await lost()) return offerBack(); C.changed(); toast(await copy(true) ? 'Backed up' : 'Could not back up now. Check the internet.'); }),
   link: () => once(async () => { const text = `Galla recovery link. Keep it private: it opens the shop’s backup on a new phone.\n${C.recoveryLink()}`; if (navigator.share) try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') throw e; } else { await navigator.clipboard.writeText(text); toast('Link copied'); } }),
   join: () => once(async () => { const k = C.cleanKey(val('kIn').split('key=').pop()); if (!k) return toast('This is not a recovery link'); await join(k); }),
   update: () => switchOver(), oldData: () => once(async () => { if (await bringIn(await D.oldGallaData(), 'The older Galla on this phone has')) notice(); }),
@@ -390,6 +394,15 @@ async function notice() {
   if (first && !C.key() && online === 'free') return show('Bills are only on this phone.', 'Turn on backup', 'shop', 'go');
   if (first && Date.now() - Math.max(D.lastBackup(), C.key() ? C.lastCopy() : 0, first.ts) > 7 * 864e5) show('No backup for over a week.', 'Back up', 'shop', 'go');
 }
+function offerBack() {
+  openSheet('Your items are missing', '<p>This phone lost its saved items. Your online backup can bring them back.</p><p class="mut">You need the internet for this.</p>',
+    { back: () => once(() => join(C.key())) }, '<button class="btn pri" data-do="back">Bring them back</button>');
+}
+async function openOlder() {
+  const list = await C.copies(C.key());
+  openSheet('Older backups', `<p class="mut">Choose a day. You will see what is in it before anything changes.</p><div class="acts">${list.map((c, i) => `<button class="btn" data-do="pick" data-i="${i}">${dayName(c.at)}, ${clock(c.at)}</button>`).join('')}</div>`,
+    { pick: (_, b) => once(async () => { const f = await C.open(C.key(), list[+b.dataset.i]); if (C.isEmpty(f.data)) return toast('This backup is empty'); await bringIn(D.readBackup(f.data), `Backup from ${dayName(f.at)}, ${clock(f.at)}.`); }) });
+}
 async function welcome() {
   const old = await D.oldGallaData().catch(() => null);
   openSheet('Welcome to Galla', `${old ? '<div class="card" style="margin-bottom:.7rem"><b>Your older Galla is on this phone.</b><div class="acts"><button class="btn pri" data-do="oldData">Bring in items and bills</button></div></div>' : ''}<label style="margin:0">Shop name (if you want)<input id="wName" autocomplete="organization" maxlength="60"></label><label>Shop phone (if you want)<input id="wPhone" type="tel" autocomplete="tel"></label><p class="mut">These go on top of every bill. Leave them empty to show only “Estimate”.</p>${online === 'taken' ? '<p>Had Galla on another phone? Open your recovery link on this one.</p>' : ''}`,
@@ -397,7 +410,7 @@ async function welcome() {
 }
 function linkOpened() {
   const k = C.cleanKey(location.hash.slice(5)); history.replaceState(null, '', location.pathname); draw();   // take the key out of the address bar at once
-  once(async () => { if (!k) return toast('This recovery link is not complete'); if (k === C.key()) return toast('This phone already uses this link'); await join(k); });
+  once(async () => { if (!k) return toast('This recovery link is not complete'); if (k === C.key() && !await lost()) return toast('This phone already uses this link'); await join(k); });
 }
 
 // New versions arrive by themselves. They switch in only while no sheet is open: right after opening, or when he leaves the app.
@@ -417,8 +430,8 @@ if ('serviceWorker' in navigator) {
     if (reg && Date.now() - checked > 3600e3) { checked = Date.now(); reg.update().catch(() => {}); }     // an app left open for days still finds updates
   });
 }
-navigator.storage?.persist?.();
+const safe = navigator.storage?.persist?.().catch(() => false);     // asks Chrome never to clear this app's data by itself
 addEventListener('online', () => copy()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Date.now() - C.lastCopy() > 5 * 60e3) copy('soon'); }); setInterval(() => copy(), 5 * 60e3);
 size(); await reload(); notice(); copy();
-if (/^#key=/.test(location.hash)) linkOpened(); else if (!shop.ready && !items.length && !(await D.db.bills.count())) await welcome();
+if (/^#key=/.test(location.hash)) linkOpened(); else if (await lost()) offerBack(); else if (!shop.ready && !items.length && !(await D.db.bills.count())) await welcome();
 C.status().then(s => { online = s; drawBackup(); notice(); });

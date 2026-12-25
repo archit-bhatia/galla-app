@@ -33,6 +33,7 @@ node --test tests/*.test.mjs
 - A bill never depends on stock. Counting is off until switched on, and an uncounted item's stock is `null`.
 - Stock changes only inside a transaction that also writes a log entry.
 - Deleting a bill removes it and its log entries for good. It does not move stock. Older daily online copies keep it until their slot is written again, about a month later.
+- A phone can lose its database and keep its backup key. The app then offers to restore, never sends an empty copy, and restoring skips empty copies.
 - A bill is saved before it is shared or printed. A failed print is never resent on its own.
 
 ## The online copy

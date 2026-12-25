@@ -38,11 +38,21 @@ export async function turnOn() {
   if (!r.ok) throw new Error('Could not reach the online backup. Try again later.');
   LS.setItem('g2.key', k); changed();
 }
-export async function find(k) {                             // newest copy from any phone that used this key
+// Every copy from any phone that used this key, newest first.
+export async function copies(k) {
   const r = await call('GET', '', k); if (r.status === 401) throw new Error('This recovery link does not match.'); if (!r.ok) throw new Error('Could not reach the online backup. Check the internet.');
-  const [best] = (await r.json()).sort((a, b) => b.at - a.at); if (!best) return null;
-  const f = await call('GET', '?name=' + encodeURIComponent(best.name), k); if (!f.ok) throw new Error('Could not download the backup.');
-  return { at: best.at, data: JSON.parse(await unseal(await f.arrayBuffer(), k)) };
+  return (await r.json()).sort((a, b) => b.at - a.at);
+}
+export async function open(k, c) {
+  const f = await call('GET', '?name=' + encodeURIComponent(c.name), k); if (!f.ok) throw new Error('Could not download the backup.');
+  return { at: c.at, data: JSON.parse(await unseal(await f.arrayBuffer(), k)) };
+}
+export const isEmpty = d => !(d.items || d.products || []).length && !(d.bills || []).length;
+// The newest copy that has something in it: a phone that lost its data may have sent an empty one after the good one.
+export async function find(k) {
+  let first = null;
+  for (const c of await copies(k)) { const f = await open(k, c); if (!isEmpty(f.data)) return f; first ||= f; }
+  return first;
 }
 export const useKey = k => { LS.setItem('g2.key', k); };
 
@@ -59,7 +69,8 @@ export async function sync(makeText, now = false) {
   running = true;
   try {
     await keepSpare(k);
-    const r = await call('PUT', `?name=${device()}/${String(day % 31).padStart(2, '0')}`, k, await seal(await makeText(), k));
+    const text = await makeText(); if (!text) return false;       // an empty shop never replaces a copy
+    const r = await call('PUT', `?name=${device()}/${String(day % 31).padStart(2, '0')}`, k, await seal(text, k));
     if (!r.ok) throw new Error('copy ' + r.status);
     LS.setItem('g2.copied', Date.now()); LS.setItem('g2.count', `${day}:${used + 1}`);
     if (+LS.getItem('g2.dirty') === dirty) LS.removeItem('g2.dirty');
